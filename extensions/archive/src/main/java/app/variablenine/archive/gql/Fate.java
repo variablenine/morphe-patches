@@ -62,7 +62,7 @@ public final class Fate {
         REMOVED("Removed", true),
         /** Reddit no longer returns it, and nobody recorded why. */
         GONE("Removed or deleted", false),
-        /** Reddit could not be asked, and the archive saw nothing happen to it. */
+        /** Reddit did not say, and the archive saw nothing happen to it. */
         UNCHECKED("From the archive", false);
 
         final String words;
@@ -108,6 +108,11 @@ public final class Fate {
     /** Seconds within which a removal is taken to be a program's doing. */
     private static final long QUICK_S = 60;
 
+    /** Said where Reddit did not answer, and the archive saw the thing gone when it last looked. */
+    private static final String PER_ARCHIVE = ", per the archive";
+    /** Said where Reddit did not answer, and the archive saw the thing gone the one time it looked. */
+    private static final String PER_FIRST_LOOK = ", per the archive's first look";
+
     static Fate of(Thing thing, Notes notes) {
         Now now = Now.UNASKED;
         if (notes.asked.contains(thing.id)) {
@@ -148,12 +153,16 @@ public final class Fate {
                 if (seen.what != null) return seen.quick ? quick() : fate(seen.what);
                 return fate(What.GONE);
             default:
-                if (legal) return fate(What.REDDIT);
-                // The archive's word alone, and only its last one: a removal in the first
-                // minutes is often undone, and nothing says whether this one was.
-                if (seen.what == null || !seen.lasting) return fate(What.UNCHECKED);
-                if (!seen.what.removed) return fate(seen.what);
-                return new Fate(seen.what.words + ", per the archive", true);
+                // Reddit did not say. All that follows is the archive's word alone, and says so.
+                if (legal) return new Fate(What.REDDIT.words + PER_ARCHIVE, true);
+                if (seen.what == null) return fate(What.UNCHECKED);
+                // A thing that is deleted stays deleted, whenever it was seen.
+                if (seen.lasting || seen.what == What.DELETED) {
+                    return new Fate(seen.what.words + PER_ARCHIVE, seen.what.removed);
+                }
+                // Seen gone once, when it was minutes old. A removal that early is often
+                // undone, and nothing says whether this one was.
+                return new Fate(seen.what.words + PER_FIRST_LOOK, false);
         }
     }
 

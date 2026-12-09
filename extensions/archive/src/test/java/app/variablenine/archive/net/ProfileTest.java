@@ -779,11 +779,11 @@ public class ProfileTest {
         String[] expected = {
                 "[From the archive] archived 0",
                 "[Removed by moderators or a filter, per the archive] archived 1",
-                "[Deleted by author] archived 2",
+                "[Deleted by author, per the archive] archived 2",
                 "[Removed by Reddit, per the archive] archived 3",
                 "[From the archive] archived 4",
-                "[From the archive] [removed]",
-                "[Removed by Reddit] archived 6"};
+                "[Removed by moderators or a filter, per the archive's first look] [removed]",
+                "[Removed by Reddit, per the archive] archived 6"};
         for (int i = 0; i < expected.length; i++) assertEquals(expected[i], rows.get(i).preview);
     }
 

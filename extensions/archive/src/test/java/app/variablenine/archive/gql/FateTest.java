@@ -170,15 +170,25 @@ public class FateTest {
     public void withoutRedditsAnswerOnlyTheArchivesLastWordCounts() throws Exception {
         says("From the archive", unasked(comment()));
         says("From the archive", unasked(again(comment())));
-        says("Deleted by author", unasked(goneLater(comment(), "deleted")));
+        // Whatever the archive saw is said to be the archive's word.
+        says("Deleted by author, per the archive", unasked(goneLater(comment(), "deleted")));
         Fate removed = unasked(goneLater(comment(), "removed"));
         says("Removed by moderators or a filter, per the archive", removed);
         assertTrue(removed.removed);
         says("Removed by Reddit, per the archive", unasked(goneLater(comment(), "removed by reddit")));
-        says("Removed or deleted", unasked(goneLater(comment(), null)));
+        says("Removed or deleted, per the archive", unasked(goneLater(comment(), null)));
         // Gone at first and back later: it is there, as far as the archive knows.
         says("From the archive", unasked(backLater(comment(), "removed")));
-        says("Removed by Reddit", unasked(comment().put("removal_reason", "legal")));
+        says("Removed by Reddit, per the archive", unasked(comment().put("removal_reason", "legal")));
+        // Seen once, minutes old, and removed by then: whether it stayed that way is not known.
+        Fate early = unasked(comment().put("body", "[removed]"));
+        says("Removed by moderators or a filter, per the archive's first look", early);
+        assertFalse(early.removed);
+        says("Removed by Reddit, per the archive's first look",
+                unasked(comment().put("body", "[ Removed by Reddit ]")));
+        // Deleted is deleted, whenever it was seen.
+        says("Deleted by author, per the archive", unasked(comment().put("body", "[deleted]")));
+        says("Deleted by author, per the archive", unasked(again(comment().put("body", "[deleted]"))));
         // An answer that is not understood counts as no answer.
         says("From the archive", now(comment(), "{\"__typename\":\"SomethingNew\",\"id\":\"t1_c1\"}"));
         says("From the archive", now(comment(), "{\"id\":\"t1_c1\"}"));
@@ -247,9 +257,15 @@ public class FateTest {
         says("Removed by moderators, per the archive", unasked(goneLater(post(), "moderator")));
         says("Removed by moderators, per the archive", unasked(again(post().put("removed_by_category", "moderator")
                 .put("retrieved_on", CREATED + 900))));
-        says("Deleted by author", unasked(goneLater(post(), "author")));
+        says("Deleted by author, per the archive", unasked(goneLater(post(), "author")));
         // Removed in its first minutes and never looked at again: such removals are often undone.
-        says("From the archive", unasked(post().put("removed_by_category", "reddit")));
+        Fate early = unasked(post().put("removed_by_category", "reddit"));
+        says("Removed by Reddit's filters, per the archive's first look", early);
+        assertFalse(early.removed);
+        says("Removed by moderators, per the archive's first look",
+                unasked(post().put("removed_by_category", "moderator").put("retrieved_on", CREATED + 30)));
+        says("Deleted by author, per the archive", unasked(post().put("removed_by_category", "deleted")));
+        // Removed at first and seen up again later: nothing happened to it, as far as the archive knows.
         says("From the archive", unasked(backLater(post().put("removed_by_category", "reddit"), "reddit")));
         // Kept from this person, or a kind of answer that is not known: no answer about the post itself.
         says("From the archive", now(post(), "{\"__typename\":\"UnavailablePost\",\"id\":\"t3_p1\"}"));
