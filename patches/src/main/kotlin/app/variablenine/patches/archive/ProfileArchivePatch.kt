@@ -14,9 +14,10 @@ private const val DESCRIPTION =
     "Fills the Posts and Comments tabs of a profile from the Arctic Shift archive: what the " +
         "person keeps off their profile is shown, and so are removed and deleted posts and " +
         "comments, each marked with what happened to it as far as that can be known. Every " +
-        "profile you open is looked up at arctic-shift.photon-reddit.com, a service not run by " +
-        "Reddit or by the authors of this patch: it learns the profile's name and your network " +
-        "address, nothing else. Not selected by default for that reason."
+        "profile you look at, except your own, is looked up at arctic-shift.photon-reddit.com, " +
+        "a service not run by Reddit or by the authors of this patch: with every page of those " +
+        "tabs it is sent the profile's name, and it sees your network address. Not selected by " +
+        "default for that reason."
 
 internal const val EXTENSION = "extensions/profilearchive.mpe"
 

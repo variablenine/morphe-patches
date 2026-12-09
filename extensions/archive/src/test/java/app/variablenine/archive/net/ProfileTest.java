@@ -225,20 +225,23 @@ public class ProfileTest {
     }
 
     @Test
-    public void theArchiveLearnsTheNameAndNothingElse() throws Exception {
+    public void theArchiveIsSentTheNameAndNothingThatSaysWhoAsks() throws Exception {
         for (int i = 0; i < 3; i++) archived(i);
         listed(0);
         app.scroll(USER);
         assertFalse(archive.headers.isEmpty());
+        // What a plain request of the platform carries, and nothing of the app's.
+        Set<String> plain = new HashSet<>(java.util.Arrays.asList("user-agent", "accept", "host", "connection",
+                "accept-encoding", "cache-control", "pragma"));
         for (Headers headers : archive.headers) {
             assertNull(headers.get("Authorization"));
             assertNull(headers.get("Cookie"));
             for (String name : headers.names()) {
-                String lower = name.toLowerCase();
-                assertFalse(name, lower.startsWith("x-apollo") || lower.startsWith("__request_tag")
-                        || lower.contains("reddit") || lower.contains("device"));
+                assertTrue(name, plain.contains(name.toLowerCase(java.util.Locale.ROOT)));
             }
+            // The same on every phone: the platform's own would name the phone's model.
             assertEquals("ProfileArchive/1 (patch for the Reddit Android app)", headers.get("User-Agent"));
+            assertEquals("application/json", headers.get("Accept"));
         }
         HttpUrl first = archive.asked.get(0);
         assertEquals("/api/comments/search", first.encodedPath());

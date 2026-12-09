@@ -160,8 +160,8 @@ public final class Fate {
                 if (seen.lasting || seen.what == What.DELETED) {
                     return new Fate(seen.what.words + PER_ARCHIVE, seen.what.removed);
                 }
-                // Seen gone once, when it was minutes old. A removal that early is often
-                // undone, and nothing says whether this one was.
+                // Seen gone at the archive's one look, when the thing was new. A removal
+                // that early can have been undone since, and nothing says whether this one was.
                 return new Fate(seen.what.words + PER_FIRST_LOOK, false);
         }
     }

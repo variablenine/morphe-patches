@@ -220,7 +220,7 @@ public final class Posts implements Feed {
         }
 
         // Marked as mature or as a spoiler when the archive saw it, or on Reddit today.
-        // The archive mostly saw a post in its first minutes, and marks are often set later.
+        // The archive looked at the post when it was new, and marks are often set later.
         boolean mature = post.over18 || (there && Boolean.TRUE.equals(now.opt("isNsfw")));
         boolean spoiler = post.spoiler || (there && Boolean.TRUE.equals(now.opt("isSpoiler")));
 

@@ -30,8 +30,10 @@ import app.variablenine.archive.merge.Cursor;
  * <p>The requests go out over the platform's own connection, never through the Reddit
  * app's network stack. That stack adds the signed-in person's Reddit token and device
  * ids to everything that passes through it, and none of that may reach a third party.
- * The archive learns the name of the profile that is being looked at, and nothing
- * else.</p>
+ * What the archive is sent: the name of the profile that is being looked at, the time
+ * from which on its things are wanted, the ids of posts whose titles are missing, and a
+ * name for this patch that is the same on every phone. What it sees besides is the
+ * network address the request comes from, as every server does.</p>
  */
 public final class ArcticShift {
 
@@ -251,6 +253,7 @@ public final class ArcticShift {
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
+            // Without this the platform sends one of its own, which names the phone's model and system.
             connection.setRequestProperty("User-Agent", "ProfileArchive/1 (patch for the Reddit Android app)");
 
             int status = connection.getResponseCode();
