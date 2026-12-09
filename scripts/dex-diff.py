@@ -8,6 +8,12 @@ The official patches rewrite certain calls in every class of an app, ours includ
 (for example the YouTube theme patch wraps every text colour that is set). That is
 expected and harmless as long as it is understood, so this prints each change for a
 person or an agent to judge. It only fails when one of our classes is missing.
+
+    dex-diff.py --calls <dexdump> <patched apk> <class> <method> [label]
+
+Checks that the code of a class of the patched app still calls a method, both written
+as dexdump writes them: 'Lokhttp3/OkHttpClient$Builder;' and
+'Lapp/variablenine/archive/net/ClientHook;.onClientBuild'.
 """
 import difflib
 import os
@@ -44,11 +50,8 @@ def classes(dexdump, path):
     return result
 
 
-def main():
-    dexdump, ours_path, apk = sys.argv[1:4]
-    label = sys.argv[4] if len(sys.argv) > 4 else "app"
-    ours = classes(dexdump, ours_path)
-    found = {}
+def dex_files(apk):
+    """Yields the path of a copy of each dex file of an app."""
     with zipfile.ZipFile(apk) as archive:
         for name in archive.namelist():
             if not re.match(r"classes\d*\.dex$", name):
@@ -56,11 +59,41 @@ def main():
             with tempfile.NamedTemporaryFile(suffix=".dex", delete=False) as tmp:
                 tmp.write(archive.read(name))
             try:
-                for descriptor, body in classes(dexdump, tmp.name).items():
-                    if descriptor in ours:
-                        found[descriptor] = body
+                yield tmp.name
             finally:
                 os.unlink(tmp.name)
+
+
+def calls():
+    dexdump, apk, owner, method = sys.argv[2:6]
+    label = sys.argv[6] if len(sys.argv) > 6 else "app"
+    found = False
+    for path in dex_files(apk):
+        body = classes(dexdump, path).get(owner)
+        if body is None:
+            continue
+        found = True
+        if any("invoke" in line and method in line for line in body):
+            print(f"{label}: {owner} calls {method}")
+            return 0
+    if not found:
+        print(f"PROBLEM: {label}: {owner} is not in the patched app")
+    else:
+        print(f"PROBLEM: {label}: {owner} does not call {method} in the patched app")
+    return 1
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--calls":
+        return calls()
+    dexdump, ours_path, apk = sys.argv[1:4]
+    label = sys.argv[4] if len(sys.argv) > 4 else "app"
+    ours = classes(dexdump, ours_path)
+    found = {}
+    for path in dex_files(apk):
+        for descriptor, body in classes(dexdump, path).items():
+            if descriptor in ours:
+                found[descriptor] = body
     missing = sorted(set(ours) - set(found))
     changed = sorted(d for d in ours if d in found and found[d] != ours[d])
     print(f"{label}: {len(found)} of {len(ours)} of our classes are in the patched app, "
