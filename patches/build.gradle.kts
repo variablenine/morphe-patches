@@ -3,7 +3,7 @@ group = "app.variablenine"
 patches {
     about {
         name = "variablenine Patches"
-        description = "Add-on patches that keep Claude Duet reminders in view inside YouTube and Reddit"
+        description = "Add-on patches: Claude Duet reminders inside YouTube and Reddit, and Reddit profiles filled from the Arctic Shift archive"
         source = "git@github.com:variablenine/morphe-patches.git"
         author = "variablenine"
         contact = "https://github.com/variablenine/morphe-patches/issues"
@@ -45,6 +45,14 @@ tasks {
         // extension changed, because the test classes themselves did not.
         inputs.file(bundle).withPropertyName("bundle")
         doFirst { systemProperty("duet.bundle", bundle.get().asFile.absolutePath) }
+        // The Profile archive patch against a real Reddit app, for whoever has the file:
+        // -Parchive.redditApk=/path/to/base.apk (see ProfileArchiveRealAppTest). A real app
+        // is some hundred times the size of the stand-in, and so is the memory it takes.
+        providers.gradleProperty("archive.redditApk").orNull?.let { apk ->
+            systemProperty("archive.redditApk", apk)
+            inputs.file(apk).withPropertyName("redditApk")
+            maxHeapSize = "6g"
+        }
         testLogging {
             events("passed", "skipped", "failed")
             showStandardStreams = true
