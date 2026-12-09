@@ -173,15 +173,67 @@ they finish rather than waiting to be told.
   Every network client the app builds gets one shared interceptor, first in line.
 - The interceptor looks at the header `X-APOLLO-OPERATION-NAME`. For `SubmittedPostsFeedSdui` (the
   Posts tab of a profile) and `SubmittedComments` (the Comments tab) it lets Reddit answer, asks
-  `arctic-shift.photon-reddit.com` for the same person's posts or comments (with
-  `HttpURLConnection`, never through the app's client), merges the two by time and hands the app
-  the result. Everything else passes untouched.
+  `arctic-shift.photon-reddit.com` for the same person's posts or comments, merges the two by time
+  and hands the app the result (`net/Profile.java`). Everything else passes untouched.
+- The archive is asked with `HttpURLConnection`, never through the app's client: that client adds
+  the signed-in person's token and device ids to everything it sends. The requests carry a fixed
+  `User-Agent` of the patch's own, because the platform's default one names the phone's model.
 - For what the archive added, it asks Reddit what it says today, with the app's own questions
   `PostsByIds` and `LiveCommentsByIds` (their ids are constants in `gql/Posts.java` and
-  `gql/Comments.java`). The notes in front of the rows come from that (`gql/Fate.java`).
+  `gql/Comments.java`), 35 things to a question, all questions of a page at the same time. The
+  notes in front of the rows come from that (`gql/Fate.java`).
 - The app also asks `PostsByIds` for every post it shows and drops a whole answer that has a gap.
   Once the patch has put archived posts into a list, it takes the gaps out of those answers
   (`net/Hydration.java`).
+
+### What it holds itself to
+
+Each of these is there for a reason that is easy to undo by accident.
+
+- **The app's own call goes down its chain exactly once**, with the app's own request for the
+  list. Everything else the patch asks is a request of its own.
+- **A question to Reddit is a call of its own**: a copy of the app's call for the list
+  (`Call.clone()`), run with `execute()` on one of the patch's threads. The reason is in the app:
+  its last interceptor hands a request to Cronet and waits for the answer with no time limit, and
+  gives the request up only when its call is cancelled. Sent down the chain of the app's own call,
+  a question could hold the list up for as long as Reddit took, and the one way to end it would be
+  to cancel the call the list depends on. A call of the patch's own is cancelled when the page can
+  wait no longer. The copy carries the app's request for the list, so it arrives at the patch's
+  interceptor like the app's own. The thread it runs on (`Profile.Worker`) carries the question to
+  send in its place, and that is how the two are told apart.
+- **Nothing a page waits for is without a limit**: 7 s for the archive, then 3 s for the questions
+  to Reddit and for the titles of posts (`ARCHIVE_NS`, `DETAILS_NS` in `Profile.java`). A page that
+  ends up without rows and is not the last is put together again from the next part of the
+  archive, up to three more times. Further down a list, a pause the archive asked for is waited
+  out once if it is at most 30 s. All of it ends at once when the app cancels its call, which it
+  does when the person leaves the screen. An answer that is there is used, however late it is
+  looked at.
+- **Whoever does not answer is left alone for a while.** The archive: after two requests in a row
+  that failed or were not answered in time, for a minute, doubling up to ten
+  (`ArcticShift.failed`), and for as long as it says when it answers 429. Reddit's questions by
+  id: after three in a row that were turned down, failed or late, for ten minutes, then one try,
+  and on only if that one was answered (`Profile.Breaker`, one for posts and one for comments).
+- **The archive is never asked about the person's own profile** (`core/Own.java`). Its operator
+  sees the name asked about and the network address of whoever asks, and for a person's own
+  profile that pair says whose address it is. A profile is the person's own if its name is that of
+  an account the app keeps with Android (`AccountManager`, the kinds of account that belong to the
+  app's own package), or if the app's request for the posts says so: the variables
+  `includePostPreviewPostRecoveryInfo` and `includePostPreviewNudgeCrossPostInfo` are true on
+  one's own profile only. The request for comments does not say. Where the accounts cannot be
+  read and the app has not said, the profile counts as the person's own. Decided where a list
+  starts, and a "yes" is kept until the app is closed.
+- **A row shows what Reddit says today where Reddit says the thing is up**: its title and text.
+  Otherwise the archive's. The score and the person's own vote are Reddit's wherever Reddit
+  returned the thing at all. A mark as mature or spoiler counts from either side. The site shown
+  next to a link is read off the link's address, not taken from the name the archive stores for
+  it.
+- **A note that rests on the archive alone says so** (`..., per the archive`), and a removal the
+  archive saw only at its one look says that too (`..., per the archive's first look`) and is not
+  treated as a removal.
+- **The questions by id ask for as little as they can.** Every optional part of the two questions
+  is switched off, which is not how the app sends them. Nothing in those parts is read here, and
+  the answers stay small. It also means Reddit can tell these requests from the app's own. The
+  README says so.
 
 ### What it takes for granted, and what guards it
 
@@ -193,7 +245,8 @@ they finish rather than waiting to be told.
 | The reading code is still recognised; the other names the extension sends and looks for exist in the app; the ids of the two questions by id are still the app's | `ProfileArchiveRealAppTest`, only with an app file: `-Parchive.redditApk=<base.apk>` |
 | The pages the patch writes are right in every other respect (types, the spelling of a time, numbers that fit) | The extension's tests, by what was learned from Reddit 2026.40.0. For a new version, see "Trying the app's own reading code" below. |
 | Arctic Shift answers as it did | `shift/ArcticShift.java` treats everything else as "no answer". Then the lists are Reddit's alone. |
-| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down, the patch stops asking for ten minutes at a time and the notes fall back on the archive's word. |
+| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time and the notes rest on the archive's word, and say so. |
+| The app keeps its accounts with Android under their user names, and its request for posts says whether the profile is one's own | Read from Reddit 2026.40.0 (`RedditSession` is made from an account's name; the two variables are set where the app compares the profile's name with the session's). No check while patching. If either goes, `Own` errs on the side of not asking the archive. |
 
 A refusal while patching is the intended way for this patch to fail: nothing is broken for anyone,
 and the message says what was found. It is still a failure to fix, because people who had the
@@ -225,6 +278,10 @@ patch lose it with the next Reddit version.
   time, so this is a warning, not an outage. Read the new id and the variables from the app's
   class for that question, compare them with `lookupVariables` and with what `Fate` and
   `Posts.withoutGaps` read from the answer, then change `lookupId`.
+- **The archive is not asked about anybody** (no message, no archived rows, on every profile).
+  `Own` takes every profile for the person's own: Android refused the list of accounts and the
+  app's request for posts no longer carries the two variables. The log (tag `ProfileArchive`)
+  then says `accounts not read` and the kind of failure.
 - **Arctic Shift changed or is gone.** Nothing shows while patching or in a test. People see
   "no answer from Arctic Shift" on every profile. Its interface is described at
   `https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md`. Reddit has announced
@@ -261,6 +318,9 @@ patch was written: there was no phone, and no request to Reddit was made.
 - How the app's screen behaves with a page that holds only the "no posts" line and the mark that
   more pages follow. From the app's code this is expected to work.
 - Whether rows without a full post behind them (removed, deleted) behave well when tapped.
+- A question to Reddit as a copy of the app's call, through the app's real network code down to
+  Cronet. The tests run it through a real OkHttp client and a stand-in for Reddit.
+- Android handing the app's accounts to the extension. The tests use the simulated Android.
 
 ## Local building without a GitHub token
 

@@ -116,26 +116,39 @@ back where they would have been:
 | `[Removed by Reddit]` | Taken down by Reddit itself: safety, legal demands, copyright. |
 | `[Removed by moderators or a filter]` | Taken down, and not by its author. Reddit does not always say by whom, least of all for a comment. |
 | `[Removed]` | Taken down for a reason this version of the patch does not know. |
-| `[Removed or deleted]` | Reddit no longer has it, and nothing recorded why. |
-| `[From the archive]` | Reddit could not be asked about it just then, and the archive saw nothing happen to it. |
+| `[Removed or deleted]` | Reddit was asked and did not return it, and nothing recorded why. Mostly that is something removed or deleted. It can also be something Reddit does not hand out to your account. |
+| `[From the archive]` | Reddit said nothing about it just then (it did not answer the question, or not in time), and the archive saw nothing happen to it. |
 | `..., then deleted by author` | Taken down first and deleted by its author afterwards. |
-| `..., per the archive` | Reddit could not be asked just then. This is what the archive saw when it last looked. |
+| `..., per the archive` | Reddit said nothing about it just then. This is what the archive saw when it last looked, which can be long ago. |
+| `..., per the archive's first look` | Reddit said nothing about it just then, and the archive looked only once, when it took the thing in. It was taken down by then. That may have been undone since, so it may be up. |
 
 Where the note comes from: for everything it adds, the patch asks Reddit what it says about that
 post or comment today, and puts that together with what the archive saw when it looked. Reddit's
 word of today counts for more. Where the two do not settle it, the note says less instead of
-guessing. **By whom** is never a name: Reddit does not publish which moderator removed something.
+guessing, and where Reddit gave no answer in the three seconds a page waits for it, the note says
+that it rests on the archive. **By whom** is never a name: Reddit does not publish which moderator
+removed something. A note is also no full history: the archive looks at a thing once or twice, and
+what happened in between (taken down and put back, say) was seen by nobody.
 
 ### What to expect
 
 - Only the lists sorted by **New** are filled. Hot, Top and the other orders are orders only Reddit
   can make, and so is a list of posts narrowed down to a flair.
-- A row shows the beginning of the text as the archive has it. Opening the row takes you to
-  Reddit's own page, which shows what Reddit shows today. For something removed or deleted that is
-  not the text.
+- A row shows the title and the beginning of the text. For a post or comment that Reddit says is
+  still up, they are Reddit's of today. For everything else they are the archive's, as they were
+  when the archive looked. Opening the row takes you to Reddit's own page, which shows what Reddit
+  shows today. For something removed or deleted that is not the text, and the app has no place
+  where the rest of the archived text could be read.
 - Posts marked as mature or as a spoiler are shown with their title and that mark, without text and
-  without picture. Pictures are only ever loaded from Reddit's own servers.
-- What Reddit refuses to show to your account at all is not shown from the archive either.
+  without picture. The mark counts if it was there when the archive looked or is there on Reddit
+  today. A mark that was set after the archive looked is not known when Reddit gives no answer.
+  Pictures are only ever loaded from Reddit's own servers.
+- **Your own profile is left alone.** The archive is never asked about an account that is signed in
+  to the app on your phone. Where the patch cannot tell whether a profile is yours, it does not
+  ask either.
+- A post that Reddit says it may not show to your account (by law, or because of your age) is left
+  out. That works only as far as Reddit says so when asked: not for comments, and not when Reddit
+  gives no answer.
 - The archive is run by one person in their spare time and paid for by donations. It is not
   complete and not always there:
   - new comments and posts reach it some hours after they were made (about five hours for comments,
@@ -147,23 +160,41 @@ guessing. **By whom** is never a name: Reddit does not publish which moderator r
     March 2027. What is in the archive by then should stay. Whether anything new will come in after
     that, its maintainer does not know yet.
 
-  When the archive does not answer within a few seconds, the lists are Reddit's alone, and a short
-  message says so.
+  A page waits up to seven seconds for the archive. Without an answer at the top of a list, the
+  list is Reddit's alone to its end, and a short message says so. Further down a list the archive
+  has added to, a pause of up to half a minute that the archive asks for is waited out once. If
+  there is still no answer, the list goes on with Reddit's rows and the message says that archived
+  items may be missing there, or, where Reddit's own list has ended, it ends there and the message
+  says to refresh. After two requests in a row that failed or took too long, the archive is left
+  alone for a minute, and for twice as long after each further one, up to ten minutes. Messages
+  come at most once in half a minute.
 - Things that were never public were never archived: private communities, for one.
 
 ### What it sends where
 
-- **To Arctic Shift.** Every time you open the Posts or Comments tab of a profile, the app asks
-  `arctic-shift.photon-reddit.com` for that person's posts or comments. The archive, and the
-  network service it sits behind (Cloudflare), get the name of the profile and your network address.
+- **To Arctic Shift.** Every page of a profile's Posts or Comments tab that the app loads (when
+  you open the tab, scroll on or refresh) asks `arctic-shift.photon-reddit.com` for that person's
+  posts or comments: once as a rule, a few times when what comes back leaves the page empty or
+  the archive asks for a pause. For comments there can be one more request each time, which names
+  the posts those comments are under, to learn their titles. The archive, and the network service
+  it sits behind (Cloudflare), get:
+  - the name of the profile, and from the requests when you look at it and how far you scroll;
+  - your network address;
+  - the patch's fixed name for itself, `ProfileArchive/1 (patch for the Reddit Android app)`,
+    which is the same for everybody and says nothing about your phone.
+
   They do not get your Reddit account: these requests are made apart from the app's own and carry
-  nothing that says who is signed in. The archive publishes no privacy policy and says nothing about
-  what it logs. It is not run by Reddit and not by the author of this patch. This is why the patch
-  is off unless you switch it on.
+  nothing that says who is signed in. For the same reason your own profile is never looked up
+  (see [What to expect](#what-to-expect)): its name together with your network address would say
+  whose address that is. The archive publishes no privacy policy and says nothing about what it
+  logs. It is not run by Reddit and not by the author of this patch. This is why the patch is off
+  unless you switch it on.
 - **To Reddit.** To learn what Reddit says today about what the archive returned, the app asks
-  Reddit about those posts and comments by their ids, the same way it asks about any post it
-  shows. Those requests are made as you. Reddit can therefore see that your app asked about things
-  it had not listed.
+  Reddit about those posts and comments by their ids, with two questions the app itself uses
+  elsewhere (`PostsByIds` and `LiveCommentsByIds`). They go through the app's own network code and
+  so are made as you, like everything the app sends. They are requests of their own, and they ask
+  for fewer details than the app does, so Reddit could tell them from the app's own. Reddit can in
+  any case see that your app asked about things it had not listed.
 - Reddit's User Agreement does not allow modified apps. That holds for every patched app, whatever
   the patch. No public report of Reddit acting against someone for using a patched copy of its own
   app was found when this was written (December 2026). That is not a promise.
@@ -180,9 +211,18 @@ for an update of this bundle.
 
 The patch was written for Reddit 2026.40.0. It has been tried, on a computer, against that app's
 own code for reading Reddit's answers and applied to the real app together with the official
-patches. When it was first released it had not yet been run on a phone, and what Reddit's servers
-answer for a hidden profile could only be taken from descriptions. If something looks wrong, an
-[issue](https://github.com/variablenine/morphe-patches/issues) with what you saw helps.
+patches. When it was first released it had not yet been run on a phone, and no request was made to
+Reddit while it was written. So these rest on reading the app's code, not on having seen them
+work:
+
+- what Reddit's servers answer for a hidden profile;
+- whether Reddit answers the patch's questions about single posts and comments at all. If it does
+  not, the notes rest on the archive alone and say so (`..., per the archive`,
+  `[From the archive]`);
+- that your own profile is recognised on a phone the way it is in the tests.
+
+If something looks wrong, an [issue](https://github.com/variablenine/morphe-patches/issues) with
+what you saw helps.
 
 ## Updates
 
