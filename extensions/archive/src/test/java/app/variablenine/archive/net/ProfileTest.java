@@ -16,11 +16,15 @@ import org.junit.Test;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 
+import app.variablenine.archive.shift.ArcticShift;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Call;
 import okhttp3.Headers;
@@ -83,6 +87,25 @@ public class ProfileTest {
         List<String> out = new ArrayList<>();
         for (int i = from; i < to; i++) out.add("c" + i);
         return out;
+    }
+
+    /** Waits for something that another thread is about to do. */
+    private static void eventually(String what, Callable<Boolean> done) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!done.call()) {
+            if (System.nanoTime() - until > 0) fail("never happened: " + what);
+            Thread.sleep(10);
+        }
+    }
+
+    private int searches() {
+        int searches = 0;
+        synchronized (archive.asked) {
+            for (HttpUrl url : archive.asked) {
+                if (url.encodedPath().endsWith("/search")) searches++;
+            }
+        }
+        return searches;
     }
 
     @Test
@@ -437,6 +460,155 @@ public class ProfileTest {
     }
 
     @Test
+    public void whatTheArchiveSaidIsUsedHoweverLongRedditTook() throws Exception {
+        for (int i = 0; i < 10; i += 2) listed(i);
+        for (int i = 0; i < 10; i++) archived(i);
+        // Reddit takes three times as long over the list as a page waits for the archive.
+        Profile.archiveNs = TimeUnit.MILLISECONDS.toNanos(300);
+        app.reddit.listDelayMs = 900;
+        assertEquals(range(0, 10), ids(app.scroll(USER)));
+        assertTrue(ArcticShift.available());
+    }
+
+    @Test
+    public void titlesThatAreThereAreUsedHoweverLongTheQuestionsToRedditTook() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 3; i++) archived(i);
+        archive.posts.add(new JSONObject().put("id", "post1").put("title", "Looked up"));
+        Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(300);
+        app.reddit.lookupDelayMs = 20_000;
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(range(0, 3), ids(rows));
+        for (MiniApp.Row row : rows) assertEquals("Looked up", row.title);
+    }
+
+    @Test
+    public void anArchiveThatIsTooSlowIsLeftAloneForAWhile() throws Exception {
+        for (int i = 0; i < 30; i++) listed(i);
+        for (int i = 0; i < 30; i++) archived(i);
+        Profile.archiveNs = TimeUnit.MILLISECONDS.toNanos(200);
+        archive.delayMs = 3_000;
+        for (int time = 0; time < 2; time++) {
+            assertTrue(ArcticShift.available());
+            List<MiniApp.Row> rows = new ArrayList<>();
+            app.page(USER, null, rows, new HashSet<String>());
+            assertEquals(range(0, 25), ids(rows));
+        }
+        // Twice in a row it did not answer in the time a page can wait. It is not asked a
+        // third time for now, and no page waits for it.
+        assertEquals(2, archive.asked.size());
+        assertFalse(ArcticShift.available());
+        List<MiniApp.Row> rows = new ArrayList<>();
+        app.page(USER, null, rows, new HashSet<String>());
+        assertEquals(range(0, 25), ids(rows));
+        assertEquals(2, archive.asked.size());
+    }
+
+    @Test
+    public void anArchiveThatAnswersInTimeIsNotCountedAsSlow() throws Exception {
+        for (int i = 0; i < 30; i++) archived(i);
+        archive.delayMs = 150;
+        Profile.archiveNs = TimeUnit.MILLISECONDS.toNanos(5_000);
+        for (int time = 0; time < 4; time++) {
+            List<MiniApp.Row> rows = new ArrayList<>();
+            app.page(USER, null, rows, new HashSet<String>());
+            assertEquals(range(0, 30), ids(rows));
+        }
+        assertTrue(ArcticShift.available());
+    }
+
+    @Test
+    public void aQuestionRedditDoesNotAnswerDoesNotHoldThePageUp() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 80; i++) archived(i);
+        Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(300);
+        app.reddit.lookupDelayMs = 60_000;
+        long started = System.nanoTime();
+        List<MiniApp.Row> rows = new ArrayList<>();
+        app.page(USER, null, rows, new HashSet<String>());
+        long tookMs = (System.nanoTime() - started) / 1_000_000;
+        assertEquals(range(0, 80), ids(rows));
+        assertTrue("took " + tookMs, tookMs < 10_000);
+        for (MiniApp.Row row : rows) assertTrue(row.preview, row.preview.startsWith("[From the archive] archived "));
+        // The three questions were given up, the way the app gives up a request of its own.
+        assertEquals(3, app.reddit.asked("LiveCommentsByIds"));
+        eventually("the questions are given up", () -> app.reddit.givenUp.get() == 3);
+
+        // Three in a row without an answer: Reddit is not asked again for a while.
+        app.reddit.lookupDelayMs = 0;
+        app.page(USER, null, new ArrayList<MiniApp.Row>(), new HashSet<String>());
+        assertEquals(3, app.reddit.asked("LiveCommentsByIds"));
+        // After that while, one question is tried, and one only.
+        Profile.pauseOver();
+        rows.clear();
+        app.page(USER, null, rows, new HashSet<String>());
+        assertEquals(4, app.reddit.asked("LiveCommentsByIds"));
+        int answered = 0;
+        for (MiniApp.Row row : rows) {
+            if (row.preview.startsWith("[Removed or deleted] ")) answered++;
+        }
+        assertEquals(35, answered);
+        // It was answered, so from then on all are asked again.
+        app.page(USER, null, new ArrayList<MiniApp.Row>(), new HashSet<String>());
+        assertEquals(7, app.reddit.asked("LiveCommentsByIds"));
+    }
+
+    @Test
+    public void oneSlowQuestionCostsOnlyItsOwnAnswer() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 80; i++) archived(i);
+        Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(300);
+        app.reddit.lookupDelayMs = 60_000;
+        app.reddit.slowFor = "t1_c0";
+        List<MiniApp.Row> rows = new ArrayList<>();
+        app.page(USER, null, rows, new HashSet<String>());
+        assertEquals(range(0, 80), ids(rows));
+        // The answers to the other two were there long before the wait for the first was over.
+        for (int i = 0; i < 80; i++) {
+            String words = i < 35 ? "[From the archive] archived " : "[Removed or deleted] archived ";
+            assertEquals(words + i, rows.get(i).preview);
+        }
+        eventually("the slow question is given up", () -> app.reddit.givenUp.get() == 1);
+        // One failure among answers stops nothing.
+        app.reddit.slowFor = null;
+        app.reddit.lookupDelayMs = 0;
+        app.page(USER, null, new ArrayList<MiniApp.Row>(), new HashSet<String>());
+        assertEquals(6, app.reddit.asked("LiveCommentsByIds"));
+    }
+
+    @Test
+    public void leavingTheScreenGivesUpTheQuestionsToRedditToo() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 80; i++) archived(i);
+        app.reddit.lookupDelayMs = 60_000;
+        final Call call = app.client.newCall(app.request("SubmittedComments", app.commentsVariables(USER, null)));
+        Thread leave = new Thread(() -> {
+            try {
+                eventually("the questions are asked", () -> app.reddit.asked("LiveCommentsByIds") == 3);
+            } catch (Exception ignored) {
+                // Cancel right away then.
+            }
+            call.cancel();
+        });
+        leave.start();
+        long started = System.nanoTime();
+        try {
+            call.execute().close();
+            fail("a call that was given up must not return an answer");
+        } catch (IOException expected) {
+            long tookMs = (System.nanoTime() - started) / 1_000_000;
+            assertTrue("took " + tookMs, tookMs < 2_500);
+        }
+        leave.join();
+        eventually("the questions are given up", () -> app.reddit.givenUp.get() == 3);
+        // That was the person's doing, not Reddit's: the next time Reddit is asked again.
+        app.reddit.lookupDelayMs = 0;
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(6, app.reddit.asked("LiveCommentsByIds"));
+        for (MiniApp.Row row : rows) assertTrue(row.preview, row.preview.startsWith("[Removed or deleted] archived "));
+    }
+
+    @Test
     public void thingsThatAreNotCommentsOfThatPersonAreKeptOut() throws Exception {
         archived(0);
         // What a faulty or hostile archive might send: no id, an id that is not one, no time, someone else's.
@@ -505,19 +677,31 @@ public class ProfileTest {
     public void redditIsAskedAboutTheCommentsTheWayTheAppAsks() throws Exception {
         app.reddit.shape = "null";
         for (int i = 0; i < 80; i++) archived(i);
+        // Long enough for the questions to be with Reddit at the same time.
+        app.reddit.lookupDelayMs = 300;
         assertEquals(80, app.scroll(USER).size());
         List<JSONObject> lookups = app.reddit.requests("LiveCommentsByIds");
         // Thirty-five at a time, which is how many posts the app itself asks about at once.
+        // The questions of a page go out together, so they arrive in any order.
         assertEquals(3, lookups.size());
-        int[] sizes = {35, 35, 10};
-        for (int i = 0; i < 3; i++) {
-            JSONObject lookup = lookups.get(i);
-            assertEquals(sizes[i], lookup.getJSONObject("variables").getJSONArray("ids").length());
+        List<Integer> sizes = new ArrayList<>();
+        Set<String> asked = new HashSet<>();
+        for (JSONObject lookup : lookups) {
+            JSONArray ids = lookup.getJSONObject("variables").getJSONArray("ids");
+            sizes.add(ids.length());
+            for (int i = 0; i < ids.length(); i++) assertTrue(asked.add(ids.getString(i)));
             JSONObject query = lookup.getJSONObject("extensions").getJSONObject("persistedQuery");
             assertEquals(FakeReddit.COMMENTS_BY_IDS, query.getString("sha256Hash"));
             assertEquals(1, query.getInt("version"));
         }
-        assertEquals("t1_c0", lookups.get(0).getJSONObject("variables").getJSONArray("ids").getString(0));
+        Collections.sort(sizes);
+        assertEquals(Arrays.asList(10, 35, 35), sizes);
+        // Every comment is asked about, once.
+        for (int i = 0; i < 80; i++) assertTrue(asked.contains("t1_c" + i));
+        assertEquals(3, app.reddit.mostAtOnce);
+        // A question is a call of its own. None of them was taken for a request for the list.
+        assertEquals(1, app.reddit.asked("SubmittedComments"));
+        assertEquals(1, searches());
         // Sent the way the app sends everything: signed in by the app's own code, named in the headers.
         int seen = 0;
         for (Headers headers : app.reddit.headers) {

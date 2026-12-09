@@ -53,7 +53,8 @@ public final class ArcticShift {
     /**
      * After this many failures in a row the archive is left alone for a while, and for
      * twice as long after every further failure. Until then every profile that is opened
-     * waits for an archive that does not answer.
+     * waits for an archive that does not answer. An answer that did not come in the time
+     * a page could wait for it is a failure too: see {@link #tooSlow}.
      */
     private static final int FAILURES_BEFORE_PAUSE = 2;
     private static final long PAUSE_MS = 60_000;
@@ -96,6 +97,8 @@ public final class ArcticShift {
     public static final class Call {
         private volatile HttpURLConnection connection;
         private volatile boolean cancelled;
+        /** Counted as a failure already. Read and written with {@link #LOCK} held. */
+        private boolean counted;
 
         public void cancel() {
             cancelled = true;
@@ -122,6 +125,16 @@ public final class ArcticShift {
         synchronized (LOCK) {
             return Math.max(0, pausedUntil - now());
         }
+    }
+
+    /**
+     * Whoever asked could not wait any longer for the answer. To the page that waited,
+     * an archive that answers too late is one that does not answer, and it is left alone
+     * after as many of these as after any other failure. Not for a request that was
+     * given up because the app no longer wants the page.
+     */
+    public static void tooSlow(Call call) {
+        failed(call);
     }
 
     /** Whether a name can be a Reddit user name. Nothing else is ever put into an address. */
@@ -220,10 +233,10 @@ public final class ArcticShift {
         } catch (Busy e) {
             throw e;
         } catch (IOException e) {
-            if (!call.cancelled) failed();
+            if (!call.cancelled) failed(call);
             throw e;
         } catch (Exception e) {
-            if (!call.cancelled) failed();
+            if (!call.cancelled) failed(call);
             throw new IOException("unreadable");
         }
     }
@@ -276,8 +289,11 @@ public final class ArcticShift {
         }
     }
 
-    private static void failed() {
+    /** Counts a request as a failure, once, whoever notices it first. */
+    private static void failed(Call call) {
         synchronized (LOCK) {
+            if (call.counted) return;
+            call.counted = true;
             failures++;
             if (failures < FAILURES_BEFORE_PAUSE) return;
             int doublings = Math.min(failures - FAILURES_BEFORE_PAUSE, 10);

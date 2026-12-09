@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import app.variablenine.archive.core.Times;
 import okhttp3.Headers;
@@ -87,13 +89,24 @@ final class FakeReddit implements Interceptor {
      * a JSON object as text, or "null" for an empty place in the answer. A thing that is
      * not in here is answered as up if the profile lists it, and left out otherwise.
      */
-    final Map<String, String> byId = new HashMap<>();
+    final Map<String, String> byId = new ConcurrentHashMap<>();
     /**
      * How questions by id are answered: "ok", "errors", "down" (status 500), "no-list",
      * "first10" (only the first ten things of each question), "nulls" (an empty place
      * for a thing Reddit does not return, instead of leaving it out)
      */
-    String lookups = "ok";
+    volatile String lookups = "ok";
+    /** How long Reddit takes to answer a question by id. */
+    volatile long lookupDelayMs;
+    /** If set: only the question that asks about this id, with t1_ or t3_, takes that long. */
+    volatile String slowFor;
+    /** How long Reddit takes to answer a request for a list. */
+    volatile long listDelayMs;
+    /** Questions by id that were given up while Reddit took its time over them. */
+    final AtomicInteger givenUp = new AtomicInteger();
+    /** The most questions by id that were with Reddit at the same time. */
+    volatile int mostAtOnce;
+    private int atOnce;
 
     final List<JSONObject> bodies = new ArrayList<>();
     final List<Headers> headers = new ArrayList<>();
@@ -120,11 +133,16 @@ final class FakeReddit implements Interceptor {
             } else if (canned != null) {
                 out = canned;
             } else if (operation.equals("SubmittedComments")) {
+                takeTime(chain, listDelayMs, false);
                 out = comments(variables);
             } else if (operation.equals("SubmittedPostsFeedSdui")) {
+                takeTime(chain, listDelayMs, false);
                 out = posts(variables);
             } else if (operation.equals("LiveCommentsByIds") || operation.equals("PostsByIds")) {
                 boolean ofComments = operation.equals("LiveCommentsByIds");
+                String slow = slowFor;
+                boolean quick = slow != null && !variables.getJSONArray("ids").toString().contains('"' + slow + '"');
+                takeTime(chain, quick ? 0 : lookupDelayMs, true);
                 if (lookups.equals("down")) {
                     code = 500;
                     out = "upstream error";
@@ -138,6 +156,8 @@ final class FakeReddit implements Interceptor {
             } else {
                 out = "{\"errors\":[{\"message\":\"unknown operation\"}],\"data\":null}";
             }
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
             throw new IOException(e);
         }
@@ -151,6 +171,41 @@ final class FakeReddit implements Interceptor {
                 .header("x-reddit-something", "kept")
                 .body(ResponseBody.create(out, MediaType.parse("application/json; charset=utf-8")))
                 .build();
+    }
+
+    /**
+     * Takes as long as Reddit takes. The call ends early when it is given up, and ends
+     * the way a call that was given up ends in the app: the app's network code looks
+     * every half second whether a call is still wanted, here it is every few milliseconds.
+     */
+    private void takeTime(Chain chain, long ms, boolean lookup) throws IOException {
+        if (lookup) {
+            synchronized (this) {
+                atOnce++;
+                if (atOnce > mostAtOnce) mostAtOnce = atOnce;
+            }
+        }
+        try {
+            long until = System.nanoTime() + ms * 1_000_000;
+            while (System.nanoTime() - until < 0) {
+                if (chain.call().isCanceled()) {
+                    if (lookup) givenUp.incrementAndGet();
+                    throw new IOException("Canceled");
+                }
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted");
+                }
+            }
+        } finally {
+            if (lookup) {
+                synchronized (this) {
+                    atOnce--;
+                }
+            }
+        }
     }
 
     private static int from(JSONObject variables) throws Exception {

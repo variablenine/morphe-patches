@@ -14,6 +14,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -597,15 +598,23 @@ public class PostsTest {
         assertEquals(80, app.scrollPosts(USER).size());
         List<JSONObject> lookups = lookups();
         // Thirty-five at a time, which is how many the app itself asks about at once.
+        // The questions of a page go out together, so they arrive in any order.
         assertEquals(3, lookups.size());
-        assertEquals(35, lookups.get(0).getJSONObject("variables").getJSONArray("ids").length());
-        assertEquals(35, lookups.get(1).getJSONObject("variables").getJSONArray("ids").length());
-        assertEquals(10, lookups.get(2).getJSONObject("variables").getJSONArray("ids").length());
-        JSONObject variables = lookups.get(0).getJSONObject("variables");
-        assertEquals("t3_p0", variables.getJSONArray("ids").getString(0));
-        assertTrue(variables.getBoolean("includeDeletedPosts"));
-        assertTrue(variables.getBoolean("includeUnavailablePostReason"));
-        assertEquals(1, lookups.get(0).getJSONObject("extensions").getJSONObject("persistedQuery").getInt("version"));
+        List<Integer> sizes = new ArrayList<>();
+        Set<String> asked = new HashSet<>();
+        for (JSONObject lookup : lookups) {
+            JSONObject variables = lookup.getJSONObject("variables");
+            JSONArray ids = variables.getJSONArray("ids");
+            sizes.add(ids.length());
+            for (int i = 0; i < ids.length(); i++) assertTrue(asked.add(ids.getString(i)));
+            assertTrue(variables.getBoolean("includeDeletedPosts"));
+            assertTrue(variables.getBoolean("includeUnavailablePostReason"));
+            assertEquals(1, lookup.getJSONObject("extensions").getJSONObject("persistedQuery").getInt("version"));
+        }
+        Collections.sort(sizes);
+        assertEquals(Arrays.asList(10, 35, 35), sizes);
+        // Every post is asked about, once.
+        for (int i = 0; i < 80; i++) assertTrue(asked.contains("t3_p" + i));
         // Sent the way the app sends everything: signed in by the app's own code, named in the headers.
         int seen = 0;
         for (int i = 0; i < app.reddit.bodies.size(); i++) {

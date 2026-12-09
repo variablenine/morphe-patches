@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.SynchronousQueue;
@@ -49,9 +50,12 @@ final class Profile {
     private static final long ARCHIVE_NS = TimeUnit.MILLISECONDS.toNanos(7_000);
     /** How long a page then waits for what is asked about the rows that were added. */
     private static final long DETAILS_NS = TimeUnit.MILLISECONDS.toNanos(3_000);
+    /** The two waits above. Tests make them shorter. */
+    static volatile long archiveNs = ARCHIVE_NS;
+    static volatile long detailsNs = DETAILS_NS;
     /**
-     * Things Reddit is asked about at once. The app itself asks about the posts of a
-     * list 35 at a time, so that many are known to be answered.
+     * Things Reddit is asked about in one question. The app itself asks about the posts
+     * of a list 35 at a time, so that many are known to be answered.
      */
     private static final int LOOKUP_AT_ONCE = 35;
     private static final long SLICE_NS = TimeUnit.MILLISECONDS.toNanos(100);
@@ -69,8 +73,9 @@ final class Profile {
 
     /**
      * Stops the questions to Reddit about things by their ids for a while when Reddit
-     * keeps turning them down. They are built here and not by the app, so Reddit's
-     * server may stop taking them one day. Asking on regardless would be of no use.
+     * keeps turning them down, or keeps not answering them in the time a page can wait.
+     * They are built here and not by the app, so Reddit's server may stop taking them
+     * one day. Asking on regardless would be of no use.
      */
     private static final class Breaker {
         private static final int TRIES = 3;
@@ -81,44 +86,77 @@ final class Profile {
 
         synchronized boolean open() {
             if (failures < TRIES) return true;
-            if (System.nanoTime() - pausedUntil < 0) return false;
-            // One more try after the pause.
-            failures = TRIES - 1;
+            long now = System.nanoTime();
+            if (now - pausedUntil < 0) return false;
+            // One more try after the pause, and one only, though a page asks several
+            // questions at once: until it is known how the one went, the pause is on again.
+            pausedUntil = now + PAUSE_NS;
             return true;
         }
 
         synchronized void failed() {
-            if (++failures >= TRIES) pausedUntil = System.nanoTime() + PAUSE_NS;
+            if (failures < TRIES) failures++;
+            if (failures >= TRIES) pausedUntil = System.nanoTime() + PAUSE_NS;
         }
 
         synchronized void worked() {
             failures = 0;
+        }
+
+        /** For tests: the pause is over. */
+        synchronized void pauseOver() {
+            pausedUntil = System.nanoTime();
         }
     }
 
     private static final Breaker COMMENT_LOOKUPS = new Breaker();
     private static final Breaker POST_LOOKUPS = new Breaker();
 
-    /** For tests: forgets what was learned about Reddit's answers. */
+    /** For tests: forgets what was learned about Reddit's answers, and waits as long as in the app again. */
     static void reset() {
         COMMENT_LOOKUPS.worked();
         POST_LOOKUPS.worked();
+        archiveNs = ARCHIVE_NS;
+        detailsNs = DETAILS_NS;
+    }
+
+    /** For tests: the time for which Reddit is not asked about things by their ids is over. */
+    static void pauseOver() {
+        COMMENT_LOOKUPS.pauseOver();
+        POST_LOOKUPS.pauseOver();
     }
 
     private Profile() {
     }
 
-    /** Created with the first profile that is opened, not when the app starts. */
+    /**
+     * Created with the first profile that is opened, not when the app starts. A page
+     * needs four threads at the most: one for the titles and three for the questions to
+     * Reddit. The app can load the two lists of a profile at the same time. Work for
+     * which no thread is free is not done, and the page is shown without it.
+     */
     private static final class Pool {
-        static final ExecutorService THREADS = new ThreadPoolExecutor(0, 4, 30, TimeUnit.SECONDS,
+        static final ExecutorService THREADS = new ThreadPoolExecutor(0, 8, 30, TimeUnit.SECONDS,
                 new SynchronousQueue<Runnable>(), new ThreadFactory() {
             @Override
             public Thread newThread(Runnable work) {
-                Thread thread = new Thread(work, "ProfileArchive");
-                thread.setDaemon(true);
-                return thread;
+                return new Worker(work);
             }
         });
+    }
+
+    /** A thread of ours. */
+    private static final class Worker extends Thread {
+        /**
+         * While the thread runs the call of a {@link Question}: what that call has to
+         * send. Read and written by the thread itself and by no other.
+         */
+        Request sending;
+
+        Worker(Runnable work) {
+            super(work, "ProfileArchive");
+            setDaemon(true);
+        }
     }
 
     /** The call was given up by the app: the person left the screen. */
@@ -132,15 +170,95 @@ final class Profile {
         T run(ArcticShift.Call call) throws Exception;
     }
 
-    /** Something the archive is being asked. */
-    private static final class Asking<T> {
-        final ArcticShift.Call call = new ArcticShift.Call();
+    /** Something that is being asked while a page waits for the answer. */
+    private abstract static class Asking<T> {
         Future<T> future;
 
-        void cancel() {
+        /** Gives the request up, wherever it has got to. */
+        abstract void stop();
+
+        /** The answer did not come in the time the page could wait for it. */
+        void late() {
+        }
+
+        /** Gives up what is not answered yet. */
+        final void cancel() {
+            Future<T> f = future;
+            if (f == null || !f.isDone()) stop();
+        }
+    }
+
+    /** The archive is being asked. */
+    private static final class OfArchive<T> extends Asking<T> {
+        final ArcticShift.Call call = new ArcticShift.Call();
+
+        @Override
+        void stop() {
             call.cancel();
             Future<T> f = future;
             if (f != null) f.cancel(true);
+        }
+
+        @Override
+        void late() {
+            ArcticShift.tooSlow(call);
+        }
+    }
+
+    /**
+     * Reddit is being asked about some things by their ids.
+     *
+     * <p>The question is a call of its own, made from the app's call for the list, so
+     * that it goes through the app's network code like any request of the app. It is not
+     * sent down the chain of the call that waits for the list: the app's network code
+     * waits for an answer for as long as it takes, and the one way to end that wait is
+     * to give up the call that waits. Giving up the app's own call would lose the list.
+     * A call of our own can be given up, and is, when the page can wait no longer.</p>
+     */
+    private static final class Question extends Asking<Map<String, JSONObject>> {
+        final List<Thing> things;
+        final okhttp3.Call call;
+
+        Question(List<Thing> things, okhttp3.Call call) {
+            this.things = things;
+            this.call = call;
+        }
+
+        /**
+         * Runs the call, on a thread of ours. The call is a copy of the app's call, so
+         * it arrives at {@link #load} with the app's request for the list. The thread
+         * carries what is to be sent in its place, and that is how the two are told apart.
+         *
+         * @return what Reddit says, by id. Null: Reddit did not answer the question.
+         */
+        Map<String, JSONObject> ask(Request request, Feed feed) throws Exception {
+            Worker worker = (Worker) Thread.currentThread();
+            Response response = null;
+            worker.sending = request;
+            try {
+                response = call.execute();
+                if (!response.isSuccessful() || isMultipart(response)) return null;
+                return feed.readLookup(response.body().string());
+            } catch (Exception e) {
+                if (!call.isCanceled()) Log.w("lookup", e);
+                throw e;
+            } finally {
+                worker.sending = null;
+                if (response != null) {
+                    try {
+                        response.close();
+                    } catch (Throwable ignored) {
+                        // Nothing depends on it.
+                    }
+                }
+            }
+        }
+
+        @Override
+        void stop() {
+            // Given up the way the app gives up a request. The thread is not interrupted:
+            // it is inside the app's network code, which ends the call by itself.
+            call.cancel();
         }
     }
 
@@ -193,13 +311,24 @@ final class Profile {
     }
 
     static Response load(Interceptor.Chain chain, Request request, String operation) throws IOException {
+        // A question of our own on its way out: see Question.
+        Thread thread = Thread.currentThread();
+        if (thread instanceof Worker) {
+            Worker worker = (Worker) thread;
+            Request ours = worker.sending;
+            if (ours != null) {
+                worker.sending = null;
+                return chain.proceed(ours);
+            }
+        }
+
         final Plan plan = Plan.of(request, operation);
         if (plan == null) return chain.proceed(request);
         if (plan.state == null) return fresh(request, plan, null);
 
         // The archive and Reddit are asked at the same time.
         Asking<ArcticShift.Page> archive = search(plan, plan.state.before);
-        long deadline = System.nanoTime() + ARCHIVE_NS;
+        long deadline = System.nanoTime() + archiveNs;
 
         Response live = null;
         String text = null;
@@ -316,7 +445,7 @@ final class Profile {
                 entries = Collections.emptyList();
                 hasNext = false;
             }
-            answer = await(search(plan, state.before), System.nanoTime() + ARCHIVE_NS, chain);
+            answer = await(search(plan, state.before), System.nanoTime() + archiveNs, chain);
         }
 
         // The archive had posts for this page, and every one of them is kept from this person.
@@ -391,7 +520,7 @@ final class Profile {
      */
     private static void details(Plan plan, Interceptor.Chain chain, List<Thing> added, Notes notes)
             throws Canceled {
-        long deadline = System.nanoTime() + DETAILS_NS;
+        long deadline = System.nanoTime() + detailsNs;
         Feed feed = plan.feed;
 
         Asking<Map<String, String>> titles = null;
@@ -421,43 +550,56 @@ final class Profile {
 
     /**
      * Asks Reddit about things by their ids, with one of the app's own operations, sent
-     * the way the app sends it. A failure here costs the labels their detail and nothing else.
+     * the way the app sends it. All the questions of a page go out together: a page of a
+     * hundred things is three of them, and one after the other they would take three
+     * times as long. A failure here costs the labels their detail and nothing else.
      */
     private static void lookup(Plan plan, Interceptor.Chain chain, List<Thing> things, Notes notes,
                                long deadline) throws Canceled {
-        Feed feed = plan.feed;
-        Breaker breaker = feed.posts() ? POST_LOOKUPS : COMMENT_LOOKUPS;
-        for (int from = 0; from < things.size(); from += LOOKUP_AT_ONCE) {
-            if (chain.call().isCanceled()) throw new Canceled();
-            if (System.nanoTime() >= deadline || !breaker.open()) return;
-            List<Thing> some = things.subList(from, Math.min(things.size(), from + LOOKUP_AT_ONCE));
-            Response response = null;
-            try {
-                Request request = plan.gql.other(feed.lookupOperation(), feed.lookupId(),
-                        feed.lookupVariables(some));
-                response = chain.proceed(request);
-                Map<String, JSONObject> now = !response.isSuccessful() || isMultipart(response) ? null
-                        : feed.readLookup(response.body().string());
+        Breaker breaker = plan.feed.posts() ? POST_LOOKUPS : COMMENT_LOOKUPS;
+        List<Question> questions = new ArrayList<>();
+        try {
+            for (int from = 0; from < things.size(); from += LOOKUP_AT_ONCE) {
+                if (chain.call().isCanceled()) throw new Canceled();
+                if (!breaker.open()) break;
+                Question question = question(plan, chain,
+                        things.subList(from, Math.min(things.size(), from + LOOKUP_AT_ONCE)));
+                // Not asked, which is not Reddit's doing and is not counted against it.
+                if (question == null) break;
+                questions.add(question);
+            }
+            for (Question question : questions) {
+                Map<String, JSONObject> now = await(question, deadline, chain);
                 if (now == null) {
-                    breaker.failed();
-                    return;
+                    // Turned down, failed, or not answered in time.
+                    if (!Thread.currentThread().isInterrupted()) breaker.failed();
+                    continue;
                 }
                 breaker.worked();
-                note(some, now, notes);
-            } catch (Throwable t) {
-                if (chain.call().isCanceled()) throw new Canceled();
-                Log.w("lookup", t);
-                breaker.failed();
-                return;
-            } finally {
-                if (response != null) {
-                    try {
-                        response.close();
-                    } catch (Throwable ignored) {
-                        // Nothing depends on it.
-                    }
-                }
+                note(question.things, now, notes);
             }
+        } finally {
+            for (Question question : questions) question.cancel();
+        }
+    }
+
+    /** Sends one question to Reddit. @return null if it cannot be sent now */
+    private static Question question(Plan plan, Interceptor.Chain chain, List<Thing> some) {
+        try {
+            final Feed feed = plan.feed;
+            final Request request = plan.gql.other(feed.lookupOperation(), feed.lookupId(),
+                    feed.lookupVariables(some));
+            final Question question = new Question(some, chain.call().clone());
+            question.future = Pool.THREADS.submit(new Callable<Map<String, JSONObject>>() {
+                @Override
+                public Map<String, JSONObject> call() throws Exception {
+                    return question.ask(request, feed);
+                }
+            });
+            return question;
+        } catch (Throwable t) {
+            // No thread is free, or the question cannot be put into words.
+            return null;
         }
     }
 
@@ -508,15 +650,15 @@ final class Profile {
                 return null;
             }
         }
-        return await(search(plan, notNewerThan), System.nanoTime() + ARCHIVE_NS, chain);
+        return await(search(plan, notNewerThan), System.nanoTime() + archiveNs, chain);
     }
 
     /** @return null if the archive is being left alone, or too much is being asked of it already */
     private static <T> Asking<T> ask(final Work<T> work) {
         try {
             if (!ArcticShift.available()) return null;
-            final Asking<T> asking = new Asking<>();
-            asking.future = Pool.THREADS.submit(new java.util.concurrent.Callable<T>() {
+            final OfArchive<T> asking = new OfArchive<>();
+            asking.future = Pool.THREADS.submit(new Callable<T>() {
                 @Override
                 public T call() throws Exception {
                     return work.run(asking.call);
@@ -528,14 +670,24 @@ final class Profile {
         }
     }
 
-    /** @return the answer, or null if there is none in time */
+    /**
+     * Waits for an answer, and gives up the request if none comes.
+     *
+     * @return the answer, or null if there is none in time
+     */
     private static <T> T await(Asking<T> asking, long deadline, Interceptor.Chain chain) throws Canceled {
         if (asking == null) return null;
         try {
             while (true) {
                 if (chain.call().isCanceled()) throw new Canceled();
                 long left = deadline - System.nanoTime();
-                if (left <= 0) return null;
+                if (left <= 0) {
+                    // An answer that is there is taken, however late it is looked at: the
+                    // time may have been used up by something else the page waited for.
+                    if (asking.future.isDone()) return asking.future.get();
+                    asking.late();
+                    return null;
+                }
                 try {
                     return asking.future.get(Math.min(left, SLICE_NS), TimeUnit.NANOSECONDS);
                 } catch (TimeoutException notYet) {
@@ -548,7 +700,7 @@ final class Profile {
             Thread.currentThread().interrupt();
             return null;
         } catch (Throwable t) {
-            // The archive failed. ArcticShift has counted it.
+            // The request failed. Where failures are counted, the one who made it has counted it.
             return null;
         } finally {
             asking.cancel();
