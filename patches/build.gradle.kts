@@ -22,6 +22,9 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinx.coroutines.core)
+    // The library the Profile archive patch hooks. Its tests build a stand-in app that
+    // has the same classes and methods, read from this jar.
+    testImplementation(libs.okhttp)
 }
 
 // The tests build a stand-in app with the same libraries the patcher itself uses to read

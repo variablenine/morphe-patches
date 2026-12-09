@@ -1,0 +1,565 @@
+package app.variablenine.archive.net;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+
+import app.variablenine.archive.shift.ShiftTesting;
+import okhttp3.Call;
+import okhttp3.Headers;
+import okhttp3.HttpUrl;
+import okhttp3.Request;
+import okhttp3.Response;
+
+/**
+ * The whole way: the app's request goes in at the top of a real OkHttp client, a stand-in
+ * for Reddit answers at the bottom, a stand-in for the archive answers over a real socket.
+ */
+public class ProfileTest {
+
+    private static final String USER = "Some_User-1";
+
+    private FakeArchive archive;
+    private MiniApp app;
+
+    @Before
+    public void setUp() throws Exception {
+        archive = new FakeArchive();
+        ShiftTesting.pointAt(archive.base());
+        Profile.reset();
+        Hydration.reset();
+        app = new MiniApp();
+    }
+
+    @After
+    public void tearDown() {
+        ShiftTesting.restore();
+        archive.close();
+    }
+
+    /** Comments c0 (newest) to c(n-1), one a minute. */
+    private static long timeOf(int i) {
+        return 1_800_000_000L - 60L * i;
+    }
+
+    private void listed(int i) {
+        app.reddit.comments.add(new FakeReddit.Listed("c" + i, timeOf(i), "live " + i));
+    }
+
+    private JSONObject archived(int i) throws Exception {
+        return archive.comment("c" + i, timeOf(i), USER, "archived " + i);
+    }
+
+    private static List<String> ids(List<MiniApp.Row> rows) {
+        List<String> out = new ArrayList<>();
+        for (MiniApp.Row row : rows) out.add(row.id);
+        return out;
+    }
+
+    private static List<String> range(int from, int to) {
+        List<String> out = new ArrayList<>();
+        for (int i = from; i < to; i++) out.add("c" + i);
+        return out;
+    }
+
+    @Test
+    public void interceptorIsFirstAndThereOnce() {
+        List<okhttp3.Interceptor> interceptors = app.client.interceptors();
+        assertTrue(interceptors.get(0) instanceof ArchiveInterceptor);
+        int count = 0;
+        for (okhttp3.Interceptor interceptor : interceptors) {
+            if (interceptor instanceof ArchiveInterceptor) count++;
+        }
+        assertEquals(1, count);
+        assertEquals(3, interceptors.size());
+    }
+
+    @Test
+    public void aProfileThatHidesNothingLooksAsBefore() throws Exception {
+        for (int i = 0; i < 60; i++) {
+            listed(i);
+            archived(i);
+        }
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(range(0, 60), ids(rows));
+        for (MiniApp.Row row : rows) assertTrue(row.preview, row.preview.startsWith("live "));
+        // Three pages of Reddit's, and one question to the archive for each.
+        assertEquals(3, app.reddit.asked("SubmittedComments"));
+        assertEquals(3, archive.asked.size());
+    }
+
+    @Test
+    public void redditsOwnRowsArriveCharacterForCharacter() throws Exception {
+        for (int i = 0; i < 5; i++) listed(i);
+        archived(2);
+        archive.comment("x1", timeOf(2) + 30, USER, "hidden one");
+        app.scroll(USER);
+        String answer = app.answers.get(0);
+        for (FakeReddit.Listed c : app.reddit.comments) {
+            assertTrue(answer.contains(FakeReddit.edge(c)));
+        }
+        assertTrue(answer.startsWith("{ \"data\" : {\"redditorInfoByName\""));
+        assertTrue(answer.contains("\"futureField\":1.50e2,"));
+        assertTrue(answer.endsWith("} }"));
+    }
+
+    @Test
+    public void aHiddenProfileIsFilledFromTheArchive() throws Exception {
+        for (int i = 0; i < 250; i++) archived(i);
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(range(0, 250), ids(rows));
+        for (MiniApp.Row row : rows) {
+            assertTrue(row.preview, row.preview.startsWith("["));
+            assertTrue(row.preview, row.preview.contains("] archived "));
+        }
+        // Reddit is asked once. Its list is empty and has no next page, the rest is the archive's:
+        // three pages, and once the title of the one post all of these comments are under.
+        assertEquals(1, app.reddit.asked("SubmittedComments"));
+        assertEquals(4, archive.asked.size());
+    }
+
+    @Test
+    public void aHiddenProfileWithoutAListIsFilledToo() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 7; i++) archived(i);
+        assertEquals(range(0, 7), ids(app.scroll(USER)));
+        assertTrue(app.answers.get(0).contains("\"__typename\":\"Redditor\""));
+    }
+
+    @Test
+    public void whatAPersonKeepsOffTheirProfileIsPutBackInPlace() throws Exception {
+        Random random = new Random(7);
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            boolean hidden = random.nextInt(3) == 0;
+            boolean tooNewForTheArchive = i < 4;
+            if (!hidden) listed(i);
+            if (!tooNewForTheArchive || hidden) archived(i);
+            expected.add("c" + i);
+        }
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(expected, ids(rows));
+        for (MiniApp.Row row : rows) {
+            int i = Integer.parseInt(row.id.substring(1));
+            assertEquals(timeOf(i), row.created);
+        }
+    }
+
+    @Test
+    public void aLongHiddenStretchBetweenListedCommentsIsShownInFull() throws Exception {
+        // Listed: 0..9 and 340..349. Hidden in between: 330 comments, more than three answers of the archive.
+        for (int i = 0; i < 350; i++) {
+            if (i < 10 || i >= 340) listed(i);
+            archived(i);
+        }
+        assertEquals(range(0, 350), ids(app.scroll(USER)));
+    }
+
+    @Test
+    public void titlesTheArchiveKeepsApartAreFetchedOnce() throws Exception {
+        for (int i = 0; i < 3; i++) archived(i);
+        archive.comments.get(1).put("link_title", "Stored &amp; ready");
+        archive.posts.add(new JSONObject().put("id", "post1").put("title", "Looked up"));
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals("Looked up", rows.get(0).title);
+        assertEquals("Stored & ready", rows.get(1).title);
+        assertEquals("Looked up", rows.get(2).title);
+        assertEquals(2, archive.asked.size());
+        assertEquals("/api/posts/ids", archive.asked.get(1).encodedPath());
+        assertEquals("post1", archive.asked.get(1).queryParameter("ids"));
+    }
+
+    @Test
+    public void withoutATitleTheWordsOfTheAddressAreUsed() throws Exception {
+        archived(0);
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals("A post", rows.get(0).title);
+    }
+
+    @Test
+    public void theArchiveLearnsTheNameAndNothingElse() throws Exception {
+        for (int i = 0; i < 3; i++) archived(i);
+        listed(0);
+        app.scroll(USER);
+        assertFalse(archive.headers.isEmpty());
+        for (Headers headers : archive.headers) {
+            assertNull(headers.get("Authorization"));
+            assertNull(headers.get("Cookie"));
+            for (String name : headers.names()) {
+                String lower = name.toLowerCase();
+                assertFalse(name, lower.startsWith("x-apollo") || lower.startsWith("__request_tag")
+                        || lower.contains("reddit") || lower.contains("device"));
+            }
+            assertEquals("ProfileArchive/1 (patch for the Reddit Android app)", headers.get("User-Agent"));
+        }
+        HttpUrl first = archive.asked.get(0);
+        assertEquals("/api/comments/search", first.encodedPath());
+        assertEquals(USER, first.queryParameter("author"));
+        assertEquals(new HashSet<>(java.util.Arrays.asList("author", "sort", "limit")), first.queryParameterNames());
+        // Reddit, on the other hand, is asked as the signed-in person, by the app's own code further down.
+        for (Headers headers : app.reddit.headers) assertEquals("Bearer app-token", headers.get("Authorization"));
+    }
+
+    @Test
+    public void redditNeverSeesACursorItDidNotMake() throws Exception {
+        for (int i = 0; i < 120; i++) {
+            if (i % 2 == 0) listed(i);
+            archived(i);
+        }
+        assertEquals(range(0, 120), ids(app.scroll(USER)));
+        for (String cursor : app.reddit.cursorsAsked()) {
+            assertTrue(String.valueOf(cursor), cursor == null || cursor.matches("r\\d+"));
+        }
+    }
+
+    @Test
+    public void anArchiveThatIsDownLeavesRedditsAnswerUntouched() throws Exception {
+        archive.mode = "down";
+        for (int i = 0; i < 60; i++) listed(i);
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(range(0, 60), ids(rows));
+        // Byte for byte what Reddit sent, with Reddit's own cursors.
+        MiniApp plain = new MiniApp();
+        plain.reddit.comments.addAll(app.reddit.comments);
+        ShiftTesting.pointAt("http://127.0.0.1:1");
+        List<String> untouched = new ArrayList<>();
+        for (String after : new String[]{null, "r25", "r50"}) {
+            okhttp3.Interceptor.Chain none = null;
+            untouched.add(plain.reddit.intercept(new OneRequest(plain.request("SubmittedComments",
+                    plain.commentsVariables(USER, after)))).body().string());
+        }
+        assertEquals(untouched, app.answers);
+        // Asked once, and left alone for the two pages that followed.
+        assertEquals(1, archive.asked.size());
+    }
+
+    @Test
+    public void everyKindOfBadAnswerFromTheArchiveIsSurvived() throws Exception {
+        for (String mode : new String[]{"down", "timeout", "junk", "busy"}) {
+            ShiftTesting.pointAt(archive.base());
+            archive.mode = mode;
+            archive.resetSeconds = 120;
+            MiniApp one = new MiniApp();
+            for (int i = 0; i < 30; i++) one.reddit.comments.add(new FakeReddit.Listed("c" + i, timeOf(i), "live " + i));
+            assertEquals(mode, range(0, 30), ids(one.scroll(USER)));
+        }
+    }
+
+    @Test
+    public void anArchiveThatStopsAnsweringInTheMiddleEndsTheHiddenListThere() throws Exception {
+        for (int i = 0; i < 250; i++) archived(i);
+        List<MiniApp.Row> rows = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String next = app.page(USER, null, rows, seen);
+        assertNotNull(next);
+        archive.mode = "down";
+        next = app.page(USER, next, rows, seen);
+        assertNull(next);
+        // The hundredth is held back for the next page: others made in the same second may follow it.
+        assertEquals(range(0, 99), ids(rows));
+        // Nothing went to Reddit for it: Reddit's list had ended.
+        assertEquals(1, app.reddit.asked("SubmittedComments"));
+    }
+
+    @Test
+    public void anArchiveThatStopsAnsweringInTheMiddleLeavesRedditsRows() throws Exception {
+        for (int i = 0; i < 100; i++) {
+            listed(i);
+            archived(i);
+        }
+        archive.comment("h1", timeOf(60) + 30, USER, "hidden, in the window of the third page");
+        List<MiniApp.Row> rows = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String next = app.page(USER, null, rows, seen);
+        archive.mode = "down";
+        next = app.page(USER, next, rows, seen);
+        assertNotNull(next);
+        assertEquals(range(0, 50), ids(rows));
+        // The archive is back in time for the third page.
+        archive.mode = "ok";
+        ShiftTesting.pointAt(archive.base());
+        next = app.page(USER, next, rows, seen);
+        next = app.page(USER, next, rows, seen);
+        assertNull(next);
+        List<String> expected = range(0, 100);
+        expected.add(60, "h1");
+        assertEquals(expected, ids(rows));
+    }
+
+    @Test
+    public void aShortNotNowInTheMiddleOfAListIsWaitedOut() throws Exception {
+        for (int i = 0; i < 150; i++) archived(i);
+        List<MiniApp.Row> rows = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String next = app.page(USER, null, rows, seen);
+        archive.busyFirst = 1;
+        archive.resetSeconds = 1;
+        long started = System.nanoTime();
+        next = app.page(USER, next, rows, seen);
+        long tookMs = (System.nanoTime() - started) / 1_000_000;
+        assertNull(next);
+        assertEquals(range(0, 150), ids(rows));
+        assertTrue("waited " + tookMs, tookMs >= 1_000 && tookMs < 6_000);
+    }
+
+    @Test
+    public void redditsErrorsArePassedOn() throws Exception {
+        archived(0);
+        app.reddit.status = 500;
+        app.reddit.canned = "upstream error";
+        try (Response response = app.client.newCall(app.request("SubmittedComments",
+                app.commentsVariables(USER, null))).execute()) {
+            assertEquals(500, response.code());
+            assertEquals("upstream error", response.body().string());
+        }
+        app.reddit.status = 200;
+        app.reddit.canned = "{\"errors\":[{\"message\":\"nope\"}],\"data\":null}";
+        try (Response response = app.client.newCall(app.request("SubmittedComments",
+                app.commentsVariables(USER, null))).execute()) {
+            assertEquals(app.reddit.canned, response.body().string());
+        }
+        app.reddit.canned = "<html>not json at all";
+        try (Response response = app.client.newCall(app.request("SubmittedComments",
+                app.commentsVariables(USER, null))).execute()) {
+            assertEquals(app.reddit.canned, response.body().string());
+        }
+    }
+
+    @Test
+    public void headersOfRedditsAnswerAreKeptExceptTheLength() throws Exception {
+        listed(0);
+        archive.comment("h1", timeOf(0) + 5, USER, "hidden");
+        app.scroll(USER);
+        Response response = app.responses.get(0);
+        assertEquals("kept", response.header("x-reddit-something"));
+        assertEquals("application/json; charset=utf-8", response.header("Content-Type"));
+        // The length Reddit named no longer fits.
+        assertNull(response.header("Content-Length"));
+        assertEquals(200, response.code());
+    }
+
+    @Test
+    public void otherRequestsAreNotTouched() throws Exception {
+        archived(0);
+        app.reddit.canned = "{\"data\":{\"something\":1}}";
+        try (Response response = app.client.newCall(app.request("UserProfile",
+                new JSONObject().put("name", USER))).execute()) {
+            assertEquals(app.reddit.canned, response.body().string());
+            assertEquals("12345", response.header("Content-Length"));
+        }
+        // A list sorted by something else than time cannot take the archive's rows.
+        app.reddit.canned = null;
+        app.sort = "TOP";
+        listed(0);
+        assertEquals(range(0, 1), ids(app.scroll(USER)));
+        assertEquals(0, archive.asked.size());
+    }
+
+    @Test
+    public void aNameThatCannotBeAUserNameIsNotSentAnywhere() throws Exception {
+        app.reddit.canned = "{\"data\":{\"redditorInfoByName\":null}}";
+        for (String name : new String[]{"", "a b", "a/b", "a?b=c", "x&limit=1", "üser", "a%20b"}) {
+            try (Response response = app.client.newCall(app.request("SubmittedComments",
+                    app.commentsVariables(name, null))).execute()) {
+                assertEquals(app.reddit.canned, response.body().string());
+            }
+        }
+        assertEquals(0, archive.asked.size());
+    }
+
+    @Test
+    public void aCursorOfOursThatCannotBeReadEndsTheList() throws Exception {
+        for (int i = 0; i < 5; i++) archived(i);
+        List<MiniApp.Row> rows = new ArrayList<>();
+        assertNull(app.page(USER, "pa1:!!!not-base64!!!", rows, new HashSet<String>()));
+        assertTrue(rows.isEmpty());
+        assertEquals(0, app.reddit.asked("SubmittedComments"));
+    }
+
+    @Test
+    public void leavingTheScreenGivesUpTheArchiveToo() throws Exception {
+        for (int i = 0; i < 5; i++) archived(i);
+        archive.delayMs = 4_000;
+        final Call call = app.client.newCall(app.request("SubmittedComments", app.commentsVariables(USER, null)));
+        Thread leave = new Thread(() -> {
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException ignored) {
+                // Cancel right away then.
+            }
+            call.cancel();
+        });
+        leave.start();
+        long started = System.nanoTime();
+        try {
+            call.execute().close();
+            fail("a call that was given up must not return an answer");
+        } catch (IOException expected) {
+            long tookMs = (System.nanoTime() - started) / 1_000_000;
+            assertTrue("took " + tookMs, tookMs < 2_000);
+        }
+        leave.join();
+    }
+
+    @Test
+    public void aSlowArchiveIsNotWaitedForForever() throws Exception {
+        for (int i = 0; i < 30; i++) listed(i);
+        archive.delayMs = 20_000;
+        long started = System.nanoTime();
+        List<MiniApp.Row> rows = new ArrayList<>();
+        app.page(USER, null, rows, new HashSet<String>());
+        long tookMs = (System.nanoTime() - started) / 1_000_000;
+        assertEquals(range(0, 25), ids(rows));
+        assertTrue("took " + tookMs, tookMs < 9_000);
+    }
+
+    @Test
+    public void thingsThatAreNotCommentsOfThatPersonAreKeptOut() throws Exception {
+        archived(0);
+        // What a faulty or hostile archive might send: no id, an id that is not one, no time, someone else's.
+        archive.comments.add(new JSONObject().put("author", USER).put("created_utc", timeOf(1)).put("body", "no id")
+                .put("link_id", "t3_post1"));
+        archive.comments.add(new JSONObject().put("author", USER).put("id", "../../x").put("created_utc", timeOf(2))
+                .put("body", "bad id").put("link_id", "t3_post1"));
+        archive.comments.add(new JSONObject().put("author", USER).put("id", "c3").put("body", "no time")
+                .put("link_id", "t3_post1"));
+        archive.comments.add(new JSONObject().put("author", USER).put("id", "c4").put("created_utc", timeOf(4))
+                .put("body", "no post"));
+        archive.comments.add(new JSONObject().put("author", USER).put("id", "c5").put("created_utc", timeOf(5))
+                .put("body", "bad post id").put("link_id", "t3_\"},{\"x\":\""));
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(range(0, 1), ids(rows));
+        new JSONObject(app.answers.get(0));
+    }
+
+    @Test
+    public void textFromTheArchiveCannotBreakTheAnswer() throws Exception {
+        String nasty = "quote \" backslash \\ newline \n tab \t emoji 😀 lone \uD83D end </script> \u0000  ";
+        archive.comment("c0", timeOf(0), USER, nasty).put("link_title", nasty).put("subreddit", "te\"st");
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(1, rows.size());
+        JSONArray edges = FakeReddit.edgesOf(app.answers.get(0));
+        assertEquals(1, edges.length());
+        assertTrue(rows.get(0).preview.contains("quote \" backslash \\ newline tab emoji 😀"));
+    }
+
+    /**
+     * Writes answers of every kind the patch produces to build/archive-samples, so that
+     * they can be given to the Reddit app's own parser (see docs/MAINTENANCE.md). Here it
+     * is only made sure that they are JSON.
+     */
+    @Test
+    public void samplesForTheRealParser() throws Exception {
+        java.io.File dir = new java.io.File("build/archive-samples");
+        dir.mkdirs();
+
+        // Reddit's rows and the archive's on one page, with more to come.
+        for (int i = 0; i < 130; i++) {
+            if (i % 3 != 0) listed(i);
+            archived(i);
+        }
+        archive.comment("p1", timeOf(1) + 7, USER, "on a profile").put("subreddit", "u_" + USER)
+                .put("subreddit_name_prefixed", "u/" + USER).put("permalink", "/user/x/comments/post1/words/p1/");
+        archive.comment("n1", timeOf(2) + 7, USER, "quote \" backslash \\ newline \n emoji \uD83D\uDE00 &amp; &lt;b&gt;")
+                .put("score", -12.0).put("permalink", JSONObject.NULL);
+        app.scroll(USER);
+        write(dir, "comments-mixed-first-page.json", app.answers.get(0));
+        write(dir, "comments-mixed-last-page.json", app.answers.get(app.answers.size() - 1));
+
+        // No list at all, and pages that Reddit is not asked for.
+        setUp();
+        app.reddit.shape = "null";
+        for (int i = 0; i < 230; i++) archived(i);
+        app.scroll(USER);
+        write(dir, "comments-hidden-first-page.json", app.answers.get(0));
+        write(dir, "comments-hidden-archive-only-page.json", app.answers.get(1));
+        write(dir, "comments-hidden-last-page.json", app.answers.get(2));
+
+        // The end of a list after a cursor that cannot be read.
+        app.page(USER, "pa1:???", new ArrayList<MiniApp.Row>(), new HashSet<String>());
+        write(dir, "comments-end.json", app.answers.get(app.answers.size() - 1));
+    }
+
+    private static void write(java.io.File dir, String name, String text) throws Exception {
+        new JSONObject(text);
+        try (java.io.Writer out = new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(new java.io.File(dir, name)), "UTF-8")) {
+            out.write(text);
+        }
+    }
+
+    /** Just enough of a chain to ask the stand-in for Reddit directly. */
+    private static final class OneRequest implements okhttp3.Interceptor.Chain {
+        private final Request request;
+
+        OneRequest(Request request) {
+            this.request = request;
+        }
+
+        @Override
+        public Request request() {
+            return request;
+        }
+
+        @Override
+        public Response proceed(Request request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public okhttp3.Connection connection() {
+            return null;
+        }
+
+        @Override
+        public Call call() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int connectTimeoutMillis() {
+            return 0;
+        }
+
+        @Override
+        public okhttp3.Interceptor.Chain withConnectTimeout(int timeout, java.util.concurrent.TimeUnit unit) {
+            return this;
+        }
+
+        @Override
+        public int readTimeoutMillis() {
+            return 0;
+        }
+
+        @Override
+        public okhttp3.Interceptor.Chain withReadTimeout(int timeout, java.util.concurrent.TimeUnit unit) {
+            return this;
+        }
+
+        @Override
+        public int writeTimeoutMillis() {
+            return 0;
+        }
+
+        @Override
+        public okhttp3.Interceptor.Chain withWriteTimeout(int timeout, java.util.concurrent.TimeUnit unit) {
+            return this;
+        }
+    }
+}

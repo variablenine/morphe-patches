@@ -1,0 +1,258 @@
+package app.variablenine.archive.shift;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import app.variablenine.archive.merge.Merger;
+
+/**
+ * A comment or post as the archive holds it.
+ *
+ * <p>The archive stores what Reddit's own data interface returned when the thing was
+ * new, and looks once more about a day and a half later. Field names below are
+ * Reddit's.</p>
+ */
+public final class Thing implements Merger.Archived {
+
+    /** Id without the t1_ or t3_ in front. */
+    public final String id;
+    public final boolean post;
+    /** Seconds since 1970 UTC. */
+    public final long created;
+    public final String author;
+    /** Community name without r/, or u_name for a post on a profile. */
+    public final String subreddit;
+    /** With r/ or u/ in front. */
+    public final String subredditPrefixed;
+    public final long score;
+
+    /** Comments: the text, as markdown. */
+    public final String body;
+    /** Comments: id of the post it is under, without t3_. */
+    public final String linkId;
+    /** Comments: title of that post. Null where the archive has none. */
+    public final String linkTitle;
+
+    /** Posts. */
+    public final String title;
+    public final String selftext;
+    public final String url;
+    public final String domain;
+    public final String permalink;
+    public final boolean self;
+    public final boolean over18;
+    public final boolean spoiler;
+    public final long comments;
+    /** Posts: what Reddit took the post for: image, link, hosted:video ... Null where it did not say. */
+    public final String hint;
+    /** Posts: a picture of the post made by Reddit, about as wide as a phone. Null: none. */
+    public final Picture picture;
+    /** Posts: the small picture next to a link. Null: none. */
+    public final Picture thumbnail;
+
+    /**
+     * Posts: who had removed it when the archive first saw it, in Reddit's words
+     * (moderator, deleted, reddit ...). Null: nobody.
+     */
+    public final String removedByCategory;
+    /** "legal" where Reddit took the thing down on a legal request. Otherwise null. */
+    public final String removalReason;
+    /**
+     * What the archive found when its two looks at the thing differed: deleted, removed,
+     * removed by reddit for a comment, one of Reddit's categories for a post. Null: no
+     * difference seen. Which way round it changed is in the two fields below.
+     */
+    public final String archiveRemovalType;
+    /** The thing was there at first and gone when the archive looked again. */
+    public final boolean deletedLater;
+    /** The thing was gone at first and there again when the archive looked again. */
+    public final boolean deletedInitially;
+    /** When the archive first looked, in seconds since 1970 UTC. 0: not recorded. */
+    public final long retrieved;
+    /** Whether the archive looked a second time. For a good part of the newest things it has not yet. */
+    public final boolean lookedAgain;
+
+    /** A picture on one of Reddit's own picture servers. */
+    public static final class Picture {
+        public final String url;
+        public final int width;
+        public final int height;
+
+        Picture(String url, int width, int height) {
+            this.url = url;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private Thing(JSONObject o, boolean post, String id, long created) {
+        this.post = post;
+        this.id = id;
+        this.created = created;
+        author = text(o, "author");
+        subreddit = text(o, "subreddit");
+        String prefixed = text(o, "subreddit_name_prefixed");
+        subredditPrefixed = prefixed != null ? prefixed : subreddit == null ? null : "r/" + subreddit;
+        score = number(o, "score", 0);
+
+        body = text(o, "body");
+        linkId = bare(text(o, "link_id"), "t3_");
+        linkTitle = text(o, "link_title");
+
+        title = text(o, "title");
+        selftext = text(o, "selftext");
+        url = text(o, "url");
+        domain = text(o, "domain");
+        permalink = text(o, "permalink");
+        self = o.optBoolean("is_self", false);
+        over18 = o.optBoolean("over_18", false);
+        spoiler = o.optBoolean("spoiler", false);
+        comments = number(o, "num_comments", 0);
+        hint = text(o, "post_hint");
+        picture = post ? preview(o) : null;
+        thumbnail = post ? picture(text(o, "thumbnail"), number(o, "thumbnail_width", 0),
+                number(o, "thumbnail_height", 0)) : null;
+
+        removedByCategory = text(o, "removed_by_category");
+        removalReason = text(o, "removal_reason");
+        JSONObject meta = o.optJSONObject("_meta");
+        archiveRemovalType = meta == null ? null : text(meta, "removal_type");
+        deletedLater = meta != null && meta.optBoolean("was_deleted_later", false);
+        deletedInitially = meta != null && meta.optBoolean("was_initially_deleted", false);
+        retrieved = Math.max(0, number(o, "retrieved_on", 0));
+        lookedAgain = meta != null && number(meta, "retrieved_2nd_on", 0) > 0;
+    }
+
+    /** @return null if the object lacks what every row needs: a usable id and a time */
+    public static Thing comment(JSONObject o) {
+        return of(o, false);
+    }
+
+    /** @return null if the object lacks what every row needs: a usable id and a time */
+    public static Thing post(JSONObject o) {
+        return of(o, true);
+    }
+
+    private static Thing of(JSONObject o, boolean post) {
+        if (o == null) return null;
+        String id = text(o, "id");
+        if (!isId(id)) return null;
+        long created = number(o, "created_utc", Long.MIN_VALUE);
+        if (created <= 0) return null;
+        Thing thing = new Thing(o, post, id, created);
+        // A comment row cannot be shown, or opened, without the post it belongs to.
+        if (!post && !isId(thing.linkId)) return null;
+        return thing;
+    }
+
+    /**
+     * Ids are base 36. The Reddit app checks ids too, and one that it refuses takes
+     * the whole page down with it, so nothing else is ever let through.
+     */
+    public static boolean isId(String id) {
+        if (id == null || id.isEmpty() || id.length() > 20) return false;
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public String id() {
+        return id;
+    }
+
+    @Override
+    public long created() {
+        return created;
+    }
+
+    /** Most of what a phone shows across. Wider pictures are a waste of the person's data. */
+    private static final int WIDEST = 1080;
+
+    /** The widest of Reddit's ready-made sizes of the post's picture that is not wider than a phone. */
+    private static Picture preview(JSONObject o) {
+        try {
+            JSONObject preview = o.optJSONObject("preview");
+            JSONArray images = preview == null ? null : preview.optJSONArray("images");
+            JSONObject image = images == null ? null : images.optJSONObject(0);
+            if (image == null) return null;
+            Picture best = null;
+            JSONArray sizes = image.optJSONArray("resolutions");
+            for (int i = 0; sizes != null && i < sizes.length(); i++) {
+                Picture p = picture(sizes.optJSONObject(i));
+                if (p != null && p.width <= WIDEST && (best == null || p.width > best.width)) best = p;
+            }
+            if (best == null) {
+                // A small picture has no other sizes.
+                Picture p = picture(image.optJSONObject("source"));
+                if (p != null && p.width <= WIDEST) best = p;
+            }
+            return best;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Picture picture(JSONObject size) {
+        if (size == null) return null;
+        return picture(text(size, "url"), number(size, "width", 0), number(size, "height", 0));
+    }
+
+    /**
+     * @return null unless the picture is on one of Reddit's own picture servers and has
+     * a size. The app loads the pictures of a row by itself, as soon as the row is on
+     * screen. An address from anywhere else would tell a stranger who is looking.
+     */
+    static Picture picture(String url, long width, long height) {
+        if (url == null || width <= 0 || height <= 0 || width > 20_000 || height > 20_000) return null;
+        // Reddit's data interface hands out addresses with the & written as in a web page.
+        url = url.replace("&amp;", "&");
+        if (!url.startsWith("https://") || url.length() > 2_000) return null;
+        int end = url.length();
+        for (int i = 8; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '/' || c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+            // Anything but a plain host name: a port, a user name, an escape, a space.
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-')) return null;
+        }
+        String host = url.substring(8, end);
+        if (!(host.endsWith(".redd.it") || host.endsWith(".redditmedia.com"))) return null;
+        for (int i = end; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c <= ' ' || c == '"' || c == '\\' || c == '<' || c == '>' || c > '~') return null;
+        }
+        return new Picture(url, (int) width, (int) height);
+    }
+
+    private static String bare(String id, String prefix) {
+        return id != null && id.startsWith(prefix) ? id.substring(prefix.length()) : id;
+    }
+
+    /** A member as text. Null when it is missing, JSON null, or not text. */
+    private static String text(JSONObject o, String name) {
+        Object value = o.opt(name);
+        return value instanceof String ? (String) value : null;
+    }
+
+    /** Reddit writes times and counts as whole numbers, as numbers with .0, and now and then as text. */
+    private static long number(JSONObject o, String name, long fallback) {
+        Object value = o.opt(name);
+        if (value instanceof Number) {
+            double d = ((Number) value).doubleValue();
+            return Double.isNaN(d) || Double.isInfinite(d) ? fallback : (long) Math.floor(d);
+        }
+        if (value instanceof String) {
+            try {
+                return (long) Math.floor(Double.parseDouble((String) value));
+            } catch (NumberFormatException e) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+}
