@@ -32,8 +32,9 @@ internal const val AUTHORITY_SUFFIX = ".profilearchive"
 // Unlike the Duet reminders patches, this one changes code of the app: one instruction
 // is added to OkHttp's client builder. OkHttp keeps its class and method names inside
 // Reddit, so nothing here is matched by shape and no fingerprint can go stale. What can
-// change is OkHttp itself. That is checked while patching (OkHttpCheck.kt), so that an
-// app that would crash is never produced.
+// change is OkHttp itself, and the way the app reads the lists this patch adds rows to.
+// Both are checked while patching (OkHttpCheck.kt, RowCheck.kt), before anything is
+// changed, so that an app that would crash or show errors is never produced.
 
 @Suppress("unused")
 val profileArchivePatch = patch(
@@ -59,6 +60,16 @@ val profileArchivePatch = patch(
             throw PatchException(
                 "The OkHttp inside this version of Reddit differs from the one this patch was written " +
                     "for, so the patch was not applied. It needs an update. Not found: " + missing.joinToString("; "),
+            )
+        }
+
+        // And does the app read a row the way this patch writes one? (RowCheck.kt)
+        val rows = checkRows()
+        if (rows.problems.isNotEmpty()) {
+            throw PatchException(
+                "This version of Reddit loads a profile's posts and comments differently from the versions " +
+                    "this patch was written for, so the patch was not applied. It needs an update. In this " +
+                    "app: " + rows.problems.joinToString("; "),
             )
         }
 
