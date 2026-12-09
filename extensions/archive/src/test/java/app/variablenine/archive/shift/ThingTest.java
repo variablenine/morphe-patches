@@ -8,10 +8,22 @@ import static org.junit.Assert.assertTrue;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 /** What is taken from the archive's record of a post or comment, and what is not. */
 public class ThingTest {
+
+    @Before
+    public void setTheTime() {
+        Thing.clock = ShiftTesting.NOW;
+    }
+
+    @After
+    public void restoreTheClock() {
+        Thing.clock = 0;
+    }
 
     private static JSONObject post() throws Exception {
         return new JSONObject().put("id", "abc123").put("created_utc", 1_800_000_000L).put("author", "someone")
@@ -138,6 +150,37 @@ public class ThingTest {
         assertTrue(thing.lookedAgain);
         assertFalse(Thing.post(post().put("_meta", new JSONObject().put("retrieved_2nd_on", JSONObject.NULL))).lookedAgain);
         assertFalse(Thing.post(post().put("_meta", "nothing")).lookedAgain);
+    }
+
+    @Test
+    public void aTimeThatCannotBeIsNoTime() throws Exception {
+        // In milliseconds, as some of Reddit's data is: a year of five digits, which the
+        // app cannot read. One such row fails the whole page.
+        assertNull(Thing.post(post().put("created_utc", 1_800_000_000_000L)));
+        assertNull(Thing.post(post().put("created_utc", Thing.LAST_SECOND + 1)));
+        assertNull(Thing.post(post().put("created_utc", Long.MAX_VALUE)));
+        assertNull(Thing.post(post().put("created_utc", 1e300)));
+        assertNull(Thing.post(post().put("created_utc", "1e400")));
+        assertNull(Thing.post(post().put("created_utc", "Infinity")));
+        assertNull(Thing.post(post().put("created_utc", "NaN")));
+        assertNull(Thing.comment(post().put("body", "x").put("link_id", "t3_abc").put("created_utc", 1_800_000_000_000L)));
+
+        // From the future: it would stand at the top of the list on every visit.
+        assertNotNull(Thing.post(post().put("created_utc", ShiftTesting.NOW)));
+        assertNotNull(Thing.post(post().put("created_utc", ShiftTesting.NOW + 3_600)));
+        assertNull(Thing.post(post().put("created_utc", ShiftTesting.NOW + 2 * 24 * 3_600)));
+
+        // Without a time set by a test, the clock decides.
+        Thing.clock = 0;
+        long now = System.currentTimeMillis() / 1000;
+        assertNotNull(Thing.post(post().put("created_utc", now - 60)));
+        assertNull(Thing.post(post().put("created_utc", now + 3 * 24 * 3_600)));
+
+        // Counts that are no numbers fall back to nothing, and never to the largest number there is.
+        Thing.clock = ShiftTesting.NOW;
+        Thing thing = Thing.post(post().put("score", "Infinity").put("num_comments", "NaN"));
+        assertEquals(0, thing.score);
+        assertEquals(0, thing.comments);
     }
 
     @Test

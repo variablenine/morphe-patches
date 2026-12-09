@@ -74,6 +74,9 @@ public final class Times {
     /**
      * The one form the Reddit app is known to accept with a fraction:
      * {@code 2025-01-02T03:04:05.000000+0000}.
+     *
+     * @throws IllegalArgumentException for a time outside the years 0000 to 9999, which
+     * cannot be written in that form. The app would refuse the page such a time is on.
      */
     public static String format(long seconds) {
         long days = Math.floorDiv(seconds, 86400L);
@@ -89,6 +92,7 @@ public final class Times {
         long day = dayOfYear - (153 * mp + 2) / 5 + 1;
         long month = mp < 10 ? mp + 3 : mp - 9;
         long year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
+        if (year < 0 || year > 9999) throw new IllegalArgumentException("time");
 
         StringBuilder out = new StringBuilder(31);
         pad(out, year, 4).append('-');

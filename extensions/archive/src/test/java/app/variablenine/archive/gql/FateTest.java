@@ -5,8 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
+import app.variablenine.archive.shift.ShiftTesting;
 import app.variablenine.archive.shift.Thing;
 
 /**
@@ -16,6 +19,16 @@ import app.variablenine.archive.shift.Thing;
 public class FateTest {
 
     private static final long CREATED = 1_800_000_000L;
+
+    @Before
+    public void setTheTime() {
+        ShiftTesting.setTheTime();
+    }
+
+    @After
+    public void restoreTheClock() {
+        ShiftTesting.restore();
+    }
 
     /** A comment as the archive stores it when nothing happened to it. */
     private static JSONObject comment() throws Exception {

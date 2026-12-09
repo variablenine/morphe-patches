@@ -133,12 +133,25 @@ public final class Thing implements Merger.Archived {
         return of(o, true);
     }
 
+    /** The last second of the year 9999. The app reads a year of four digits and no other. */
+    static final long LAST_SECOND = 253_402_300_799L;
+    /** How far ahead of this phone's clock a thing may claim to have been made. */
+    private static final long AHEAD_S = 24 * 3600;
+    /** For tests: the time it is taken to be, in seconds since 1970 UTC. 0: what the clock says. */
+    static volatile long clock;
+
     private static Thing of(JSONObject o, boolean post) {
         if (o == null) return null;
         String id = text(o, "id");
         if (!isId(id)) return null;
         long created = number(o, "created_utc", Long.MIN_VALUE);
-        if (created <= 0) return null;
+        // A time that cannot be. The archive stores seconds, and a single record in
+        // milliseconds, or from the future, would stand above everything else on every
+        // visit. Past the year 9999 the app could not even read the time, and a time it
+        // cannot read fails the whole page, Reddit's own rows included.
+        if (created <= 0 || created > LAST_SECOND) return null;
+        long now = clock != 0 ? clock : System.currentTimeMillis() / 1000;
+        if (created > now + AHEAD_S) return null;
         Thing thing = new Thing(o, post, id, created);
         // A comment row cannot be shown, or opened, without the post it belongs to.
         if (!post && !isId(thing.linkId)) return null;
@@ -242,17 +255,19 @@ public final class Thing implements Merger.Archived {
     /** Reddit writes times and counts as whole numbers, as numbers with .0, and now and then as text. */
     private static long number(JSONObject o, String name, long fallback) {
         Object value = o.opt(name);
+        double d;
         if (value instanceof Number) {
-            double d = ((Number) value).doubleValue();
-            return Double.isNaN(d) || Double.isInfinite(d) ? fallback : (long) Math.floor(d);
-        }
-        if (value instanceof String) {
+            d = ((Number) value).doubleValue();
+        } else if (value instanceof String) {
             try {
-                return (long) Math.floor(Double.parseDouble((String) value));
+                d = Double.parseDouble((String) value);
             } catch (NumberFormatException e) {
                 return fallback;
             }
+        } else {
+            return fallback;
         }
-        return fallback;
+        // "NaN" and "Infinity" are numbers to the one who parses them, and so is 1e400.
+        return Double.isNaN(d) || Double.isInfinite(d) ? fallback : (long) Math.floor(d);
     }
 }

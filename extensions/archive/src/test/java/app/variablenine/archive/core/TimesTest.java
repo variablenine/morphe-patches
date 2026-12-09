@@ -50,6 +50,21 @@ public class TimesTest {
     }
 
     @Test
+    public void refusesToWriteAYearTheAppCannotRead() {
+        assertEquals("9999-12-31T23:59:59.000000+0000", Times.format(253_402_300_799L));
+        assertEquals("0000-01-01T00:00:00.000000+0000", Times.format(-62_167_219_200L));
+        for (long seconds : new long[]{253_402_300_800L, 1_800_000_000_000L, Long.MAX_VALUE, -62_167_219_201L,
+                Long.MIN_VALUE}) {
+            try {
+                String text = Times.format(seconds);
+                fail("wrote " + text);
+            } catch (IllegalArgumentException expected) {
+                // Good.
+            }
+        }
+    }
+
+    @Test
     public void agreesWithThePlatformCalendarOnRandomMoments() {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'.000000+0000'");
         Random random = new Random(7);
