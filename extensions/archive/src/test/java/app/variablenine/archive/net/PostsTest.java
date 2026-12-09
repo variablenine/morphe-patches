@@ -731,9 +731,6 @@ public class PostsTest {
      */
     @Test
     public void samplesForTheRealParser() throws Exception {
-        java.io.File dir = new java.io.File("build/archive-samples");
-        dir.mkdirs();
-
         // Reddit's rows and the archive's on one page, with more to come.
         for (int i = 0; i < 130; i++) {
             if (i % 3 != 0) listed(i);
@@ -756,35 +753,27 @@ public class PostsTest {
         archive.posts.get(18).put("is_self", false).put("selftext", "").put("url", "https://example.org/no-picture")
                 .put("domain", "example.org");
         app.scrollPosts(USER);
-        write(dir, "posts-mixed-first-page.json", app.answers.get(0));
-        write(dir, "posts-mixed-last-page.json", app.answers.get(app.answers.size() - 1));
+        MiniApp.sample("posts-mixed-first-page.json", app.answers.get(0));
+        MiniApp.sample("posts-mixed-last-page.json", app.answers.get(app.answers.size() - 1));
 
         // The line about hidden posts in Reddit's answer, and pages that Reddit is not asked for.
         startOver();
         app.reddit.shape = "banner";
         for (int i = 0; i < 230; i++) archived(i);
         app.scrollPosts(USER);
-        write(dir, "posts-hidden-first-page.json", app.answers.get(0));
-        write(dir, "posts-hidden-archive-only-page.json", app.answers.get(1));
-        write(dir, "posts-hidden-last-page.json", app.answers.get(2));
+        MiniApp.sample("posts-hidden-first-page.json", app.answers.get(0));
+        MiniApp.sample("posts-hidden-archive-only-page.json", app.answers.get(1));
+        MiniApp.sample("posts-hidden-last-page.json", app.answers.get(2));
 
         // No feed at all in Reddit's answer.
         startOver();
         app.reddit.shape = "null";
         for (int i = 0; i < 3; i++) archived(i);
         app.scrollPosts(USER);
-        write(dir, "posts-no-feed.json", app.answers.get(0));
+        MiniApp.sample("posts-no-feed.json", app.answers.get(0));
 
         // The end of a list after a cursor that cannot be read.
         app.postsPage(USER, "pa1:???", new ArrayList<MiniApp.Row>(), new HashSet<String>());
-        write(dir, "posts-end.json", app.answers.get(app.answers.size() - 1));
-    }
-
-    private static void write(java.io.File dir, String name, String text) throws Exception {
-        new JSONObject(text);
-        try (java.io.Writer out = new java.io.OutputStreamWriter(
-                new java.io.FileOutputStream(new java.io.File(dir, name)), "UTF-8")) {
-            out.write(text);
-        }
+        MiniApp.sample("posts-end.json", app.answers.get(app.answers.size() - 1));
     }
 }

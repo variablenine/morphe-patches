@@ -15,6 +15,7 @@ import org.junit.Test;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -51,6 +52,12 @@ public class ProfileTest {
     public void tearDown() {
         ShiftTesting.restore();
         archive.close();
+    }
+
+    /** Everything anew, in the middle of a test. */
+    private void startOver() throws Exception {
+        tearDown();
+        setUp();
     }
 
     /** Comments c0 (newest) to c(n-1), one a minute. */
@@ -443,9 +450,150 @@ public class ProfileTest {
                 .put("body", "no post"));
         archive.comments.add(new JSONObject().put("author", USER).put("id", "c5").put("created_utc", timeOf(5))
                 .put("body", "bad post id").put("link_id", "t3_\"},{\"x\":\""));
+        archive.anyAuthor = true;
+        archived(6).put("author", "Somebody_Else");
+        archived(7).put("author", "[deleted]");
+        archived(8).put("author", USER.toLowerCase(java.util.Locale.ROOT));
         List<MiniApp.Row> rows = app.scroll(USER);
-        assertEquals(range(0, 1), ids(rows));
+        assertEquals(Arrays.asList("c0", "c8"), ids(rows));
         new JSONObject(app.answers.get(0));
+    }
+
+    /** What Reddit says about a comment when it is asked for it by its id. */
+    private void now(int i, String state) {
+        app.reddit.byId.put("t1_c" + i, FakeReddit.comment("t1_c" + i, state));
+    }
+
+    @Test
+    public void whatRedditSaysTodayDecidesTheWords() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 10; i++) archived(i);
+        String[] states = {"up", "deleted", "moderator", "reddit", "takedown", "removed", "odd", "shell", "empty"};
+        for (int i = 0; i < states.length; i++) now(i, states[i]);
+        // c9: Reddit returns nothing for it.
+        List<MiniApp.Row> rows = app.scroll(USER);
+        String[] expected = {
+                // A comment that is up is shown as it reads today. It may have been edited since the archive saw it.
+                "[Not shown on profile] as it reads today",
+                "[Deleted by author] archived 1",
+                "[Removed by moderators] archived 2",
+                "[Removed by Reddit] archived 3",
+                "[Removed by Reddit] archived 4",
+                // Removed, and Reddit does not say by whom: never put down to a moderator.
+                "[Removed by moderators or a filter] archived 5",
+                "[Removed] archived 6",
+                // What Reddit leaves in place of a comment that is gone is the same for a deleted and a removed one.
+                "[Removed or deleted] archived 7",
+                "[Removed or deleted] archived 8",
+                "[Removed or deleted] archived 9"};
+        assertEquals(range(0, 10), ids(rows));
+        for (int i = 0; i < 10; i++) assertEquals(expected[i], rows.get(i).preview);
+
+        // Score and the person's own vote are Reddit's of today wherever Reddit still says.
+        JSONArray edges = FakeReddit.edgesOf(app.answers.get(0));
+        JSONObject up = edges.getJSONObject(0).getJSONObject("node");
+        assertEquals(41, up.getInt("score"));
+        assertEquals("UP", up.getString("voteState"));
+        JSONObject gone = edges.getJSONObject(9).getJSONObject("node");
+        assertEquals(3, gone.getInt("score"));
+        assertEquals("NONE", gone.getString("voteState"));
+        JSONObject shell = edges.getJSONObject(7).getJSONObject("node");
+        assertEquals(3, shell.getInt("score"));
+    }
+
+    @Test
+    public void redditIsAskedAboutTheCommentsTheWayTheAppAsks() throws Exception {
+        app.reddit.shape = "null";
+        for (int i = 0; i < 80; i++) archived(i);
+        assertEquals(80, app.scroll(USER).size());
+        List<JSONObject> lookups = app.reddit.requests("LiveCommentsByIds");
+        // Thirty-five at a time, which is how many posts the app itself asks about at once.
+        assertEquals(3, lookups.size());
+        int[] sizes = {35, 35, 10};
+        for (int i = 0; i < 3; i++) {
+            JSONObject lookup = lookups.get(i);
+            assertEquals(sizes[i], lookup.getJSONObject("variables").getJSONArray("ids").length());
+            JSONObject query = lookup.getJSONObject("extensions").getJSONObject("persistedQuery");
+            assertEquals(FakeReddit.COMMENTS_BY_IDS, query.getString("sha256Hash"));
+            assertEquals(1, query.getInt("version"));
+        }
+        assertEquals("t1_c0", lookups.get(0).getJSONObject("variables").getJSONArray("ids").getString(0));
+        // Sent the way the app sends everything: signed in by the app's own code, named in the headers.
+        int seen = 0;
+        for (Headers headers : app.reddit.headers) {
+            assertEquals("Bearer app-token", headers.get("Authorization"));
+            if (!"LiveCommentsByIds".equals(headers.get("X-APOLLO-OPERATION-NAME"))) continue;
+            seen++;
+            assertEquals(FakeReddit.COMMENTS_BY_IDS, headers.get("X-APOLLO-OPERATION-ID"));
+            assertEquals("{\"name\":\"LiveCommentsByIds\"}", headers.get("__REQUEST_TAG_OperationNameRequestTag"));
+            assertEquals("LiveCommentsByIds", headers.get("__REQUEST_TAG_TimingMetricsOperationName"));
+        }
+        assertEquals(3, seen);
+    }
+
+    @Test
+    public void whenRedditCannotBeAskedTheArchivesLastWordIsUsed() throws Exception {
+        app.reddit.shape = "null";
+        app.reddit.lookups = "errors";
+        long later = timeOf(0) + 130_000;
+        archived(0);
+        archived(1).put("_meta", new JSONObject().put("retrieved_2nd_on", later).put("was_deleted_later", true)
+                .put("removal_type", "removed"));
+        archived(2).put("_meta", new JSONObject().put("retrieved_2nd_on", later).put("was_deleted_later", true)
+                .put("removal_type", "deleted"));
+        archived(3).put("_meta", new JSONObject().put("retrieved_2nd_on", later).put("was_deleted_later", true)
+                .put("removal_type", "removed by reddit"));
+        // Gone when the archive first looked, and there again a day later.
+        archived(4).put("_meta", new JSONObject().put("retrieved_2nd_on", later).put("was_initially_deleted", true)
+                .put("removal_type", "removed"));
+        // Seen once, when it was minutes old. Whether it stayed that way is not known.
+        archived(5).put("body", "[removed]").remove("_meta");
+        archived(6).put("removal_reason", "legal");
+        List<MiniApp.Row> rows = app.scroll(USER);
+        String[] expected = {
+                "[From the archive] archived 0",
+                "[Removed by moderators or a filter, per the archive] archived 1",
+                "[Deleted by author] archived 2",
+                "[Removed by Reddit, per the archive] archived 3",
+                "[From the archive] archived 4",
+                "[From the archive] [removed]",
+                "[Removed by Reddit] archived 6"};
+        for (int i = 0; i < expected.length; i++) assertEquals(expected[i], rows.get(i).preview);
+    }
+
+    @Test
+    public void questionsThatRedditTurnsDownCostOnlyTheWordsAndStopSoon() throws Exception {
+        for (String mode : new String[]{"errors", "down", "no-list"}) {
+            startOver();
+            app.reddit.shape = "null";
+            app.reddit.lookups = mode;
+            for (int i = 0; i < 450; i++) archived(i);
+            List<MiniApp.Row> rows = app.scroll(USER);
+            assertEquals(mode, range(0, 450), ids(rows));
+            for (MiniApp.Row row : rows) assertTrue(row.preview, row.preview.startsWith("[From the archive] archived "));
+            // Five pages. After three refusals in a row Reddit is not asked again for a while.
+            int searches = 0;
+            for (HttpUrl url : archive.asked) {
+                if (url.encodedPath().equals("/api/comments/search")) searches++;
+            }
+            assertEquals(mode, 5, searches);
+            assertEquals(mode, 3, app.reddit.asked("LiveCommentsByIds"));
+        }
+    }
+
+    @Test
+    public void questionsAboutPostsAndAboutCommentsAreStoppedApart() throws Exception {
+        // Reddit turns down the questions about comments, until they are no longer asked.
+        app.reddit.shape = "null";
+        app.reddit.lookups = "errors";
+        for (int i = 0; i < 450; i++) archived(i);
+        app.scroll(USER);
+        assertEquals(3, app.reddit.asked("LiveCommentsByIds"));
+        // Posts are asked about all the same.
+        app.reddit.lookups = "ok";
+        archive.post("p1", timeOf(1), USER, "a post");
+        app.reddit.byId.put("t3_p1", FakeReddit.post("t3_p1", "up"));
+        assertEquals("[Not shown on profile] a post", app.scrollPosts(USER).get(0).title);
     }
 
     @Test
@@ -466,9 +614,6 @@ public class ProfileTest {
      */
     @Test
     public void samplesForTheRealParser() throws Exception {
-        java.io.File dir = new java.io.File("build/archive-samples");
-        dir.mkdirs();
-
         // Reddit's rows and the archive's on one page, with more to come.
         for (int i = 0; i < 130; i++) {
             if (i % 3 != 0) listed(i);
@@ -479,29 +624,21 @@ public class ProfileTest {
         archive.comment("n1", timeOf(2) + 7, USER, "quote \" backslash \\ newline \n emoji \uD83D\uDE00 &amp; &lt;b&gt;")
                 .put("score", -12.0).put("permalink", JSONObject.NULL);
         app.scroll(USER);
-        write(dir, "comments-mixed-first-page.json", app.answers.get(0));
-        write(dir, "comments-mixed-last-page.json", app.answers.get(app.answers.size() - 1));
+        MiniApp.sample("comments-mixed-first-page.json", app.answers.get(0));
+        MiniApp.sample("comments-mixed-last-page.json", app.answers.get(app.answers.size() - 1));
 
         // No list at all, and pages that Reddit is not asked for.
-        setUp();
+        startOver();
         app.reddit.shape = "null";
         for (int i = 0; i < 230; i++) archived(i);
         app.scroll(USER);
-        write(dir, "comments-hidden-first-page.json", app.answers.get(0));
-        write(dir, "comments-hidden-archive-only-page.json", app.answers.get(1));
-        write(dir, "comments-hidden-last-page.json", app.answers.get(2));
+        MiniApp.sample("comments-hidden-first-page.json", app.answers.get(0));
+        MiniApp.sample("comments-hidden-archive-only-page.json", app.answers.get(1));
+        MiniApp.sample("comments-hidden-last-page.json", app.answers.get(2));
 
         // The end of a list after a cursor that cannot be read.
         app.page(USER, "pa1:???", new ArrayList<MiniApp.Row>(), new HashSet<String>());
-        write(dir, "comments-end.json", app.answers.get(app.answers.size() - 1));
-    }
-
-    private static void write(java.io.File dir, String name, String text) throws Exception {
-        new JSONObject(text);
-        try (java.io.Writer out = new java.io.OutputStreamWriter(
-                new java.io.FileOutputStream(new java.io.File(dir, name)), "UTF-8")) {
-            out.write(text);
-        }
+        MiniApp.sample("comments-end.json", app.answers.get(app.answers.size() - 1));
     }
 
     /** Just enough of a chain to ask the stand-in for Reddit directly. */

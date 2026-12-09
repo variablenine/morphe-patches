@@ -223,6 +223,22 @@ final class MiniApp {
         return next;
     }
 
+    /**
+     * Keeps an answer for the Reddit app's own parser to be tried on: see docs/MAINTENANCE.md.
+     * Answers written with Android's JSON code and with the build's go to different places,
+     * since the two write the same thing in different characters.
+     */
+    static void sample(String name, String text) throws Exception {
+        new JSONObject(text);
+        boolean android = new JSONObject().put("a", "/").toString().contains("\\/");
+        java.io.File dir = new java.io.File("build/archive-samples/" + (android ? "android" : "jvm"));
+        dir.mkdirs();
+        try (java.io.Writer out = new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(new java.io.File(dir, name)), "UTF-8")) {
+            out.write(text);
+        }
+    }
+
     /** Scrolls to the end of the posts. */
     List<Row> scrollPosts(String user) throws Exception {
         List<Row> rows = new ArrayList<>();

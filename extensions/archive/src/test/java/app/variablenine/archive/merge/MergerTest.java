@@ -399,6 +399,24 @@ public class MergerTest {
     }
 
     @Test
+    public void aPageWhoseRowsDoNotSayWhenTheyWereMadeIsNotMerged() {
+        // Posts or comments, by their ids, and none with a time that can be read: a page
+        // built in a way that is not known here. Nothing can be put between such rows.
+        List<Merger.Live<String>> page = new ArrayList<>();
+        for (int i = 0; i < 11; i++) page.add(new Merger.Live<String>("t" + i, Merger.UNTIMED, "t" + i));
+        assertNull(Merger.merge(Cursor.start(), page, false, null, archived("x", 50), false));
+        // A few such rows are put up with: they stay where they are.
+        page.remove(0);
+        Merger.Result<String, Thing> r = Merger.merge(Cursor.start(), page, false, null, archived("x", 50), false);
+        assertNotNull(r);
+        assertEquals(11, r.rows.size());
+        assertEquals("+x", names(r).get(10));
+        // Without the archive there is nothing to put in between, so nothing to refuse.
+        page.add(new Merger.Live<String>("t99", Merger.UNTIMED, "t99"));
+        assertNotNull(Merger.withoutArchive(Cursor.start(), page, false, null));
+    }
+
+    @Test
     public void whatTheArchiveReturnsAboveTheBoundIsIgnored() {
         Cursor state = new Cursor("page2", 20, Collections.singletonList("b"), false, false, null);
         Merger.Result<String, Thing> r = Merger.merge(state,
