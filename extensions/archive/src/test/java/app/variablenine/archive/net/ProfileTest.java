@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
+import app.variablenine.archive.core.OwnTesting;
 import app.variablenine.archive.shift.ArcticShift;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Call;
@@ -55,6 +56,7 @@ public class ProfileTest {
     @After
     public void tearDown() {
         ShiftTesting.restore();
+        OwnTesting.restore();
         archive.close();
     }
 
@@ -411,6 +413,46 @@ public class ProfileTest {
             }
         }
         assertEquals(0, archive.asked.size());
+    }
+
+    @Test
+    public void theArchiveIsNotAskedAboutAnAccountThatIsSignedInHere() throws Exception {
+        OwnTesting.signedIn("The_Viewer", "Second_Account");
+        for (int i = 0; i < 30; i++) listed(i);
+        for (int i = 0; i < 40; i++) {
+            archive.comment("c" + i, timeOf(i), "The_Viewer", "archived " + i);
+            archive.comment("c" + i, timeOf(i), "Second_Account", "archived " + i);
+        }
+        // Reddit's names do not tell large letters from small ones.
+        for (String name : new String[]{"The_Viewer", "the_viewer", "SECOND_ACCOUNT"}) {
+            assertEquals(name, range(0, 30), ids(app.scroll(name)));
+        }
+        assertEquals(0, archive.asked.size());
+        assertEquals(0, app.reddit.asked("LiveCommentsByIds"));
+        // The requests went to Reddit as the app made them, with Reddit's own cursors.
+        assertEquals(Arrays.asList(null, "r25", null, "r25", null, "r25"), app.reddit.cursorsAsked());
+        for (int i = 0; i < 6; i += 2) {
+            assertEquals(FakeReddit.edgesOf(app.answers.get(i)).toString(),
+                    FakeReddit.edgesOf(app.answers.get(0)).toString());
+        }
+        // Anybody else's profile is looked up as ever.
+        for (int i = 0; i < 40; i++) archived(i);
+        assertEquals(range(0, 40), ids(app.scroll(USER)));
+    }
+
+    @Test
+    public void whenTheAccountsCannotBeReadTheAppsOwnWordDecides() throws Exception {
+        OwnTesting.unreadable();
+        app.reddit.shape = "null";
+        for (int i = 0; i < 5; i++) archived(i);
+        archive.post("p1", timeOf(1), USER, "a post");
+        // Whose profile this is cannot be told, so the archive is not asked.
+        assertEquals(0, app.scroll(USER).size());
+        assertEquals(0, archive.asked.size());
+        // Then the app asks for the posts of that profile, and says that they are somebody else's.
+        assertEquals(1, app.scrollPosts(USER).size());
+        // From then on the comments are looked up as well.
+        assertEquals(range(0, 5), ids(app.scroll(USER)));
     }
 
     @Test

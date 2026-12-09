@@ -50,6 +50,12 @@ public final class Comments implements Feed {
         return name instanceof String ? (String) name : null;
     }
 
+    /** The request for comments is the same for everybody's profile. */
+    @Override
+    public Boolean own(JSONObject variables) {
+        return null;
+    }
+
     @Override
     public Page read(String text) {
         JsonText.check(text);

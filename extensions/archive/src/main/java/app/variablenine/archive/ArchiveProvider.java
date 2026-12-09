@@ -6,11 +6,13 @@ import android.database.Cursor;
 import android.net.Uri;
 
 import app.variablenine.archive.core.Notice;
+import app.variablenine.archive.core.Own;
 
 /**
  * Serves no data. Android creates every provider of an app when the app starts and
  * hands it the app's context, and that context is all this is here for: without one, no
- * message can be put on the screen.
+ * message can be put on the screen, and the accounts that are signed in cannot be told
+ * from other people's.
  */
 public final class ArchiveProvider extends ContentProvider {
 
@@ -18,6 +20,7 @@ public final class ArchiveProvider extends ContentProvider {
     public boolean onCreate() {
         try {
             Notice.attach(getContext());
+            Own.attach(getContext());
         } catch (Throwable ignored) {
             // Whatever goes wrong here, the host app must still start.
         }

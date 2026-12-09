@@ -353,10 +353,12 @@ final class FakeReddit implements Interceptor {
     /**
      * What Reddit says about a post that is asked for by its id.
      *
-     * @param state up, deleted (the placeholder for a deleted post), author, moderator,
-     *              automod, filters, takedown, odd (a word no app version knows),
-     *              unavailable (kept from this person), stranger (a kind of answer no
-     *              app version knows)
+     * @param state up (without a title and a text, so that the archive's stay), edited
+     *              (up, with the title and the text of today), mature and spoiler (up,
+     *              and marked so today), deleted (the placeholder for a deleted post),
+     *              author, moderator, automod, filters, takedown, odd (a word no app
+     *              version knows), unavailable (kept from this person), stranger (a kind
+     *              of answer no app version knows)
      */
     static String post(String full, String state) {
         if (state.equals("deleted")) return "{\"__typename\":\"DeletedSubredditPost\",\"id\":\"" + full + "\"}";
@@ -369,7 +371,13 @@ final class FakeReddit implements Interceptor {
                 : state.equals("automod") ? "\"AUTOMOD_FILTERED\"" : state.equals("filters") ? "\"REDDIT\""
                 : state.equals("takedown") ? "\"COPYRIGHT_TAKEDOWN\"" : state.equals("odd") ? "\"SOMETHING_NEW\""
                 : "null";
-        return "{\"__typename\":\"SubredditPost\",\"id\":\"" + full + "\",\"title\":\"As Reddit has it\","
+        boolean up = state.equals("up") || state.equals("mature") || state.equals("spoiler");
+        // The names are the ones the app asks with: the title comes back as "postTitle".
+        return "{\"__typename\":\"SubredditPost\",\"id\":\"" + full + "\","
+                + (up ? "" : "\"postTitle\":\"As Reddit has it\",")
+                + "\"isNsfw\":" + state.equals("mature") + ",\"isSpoiler\":" + state.equals("spoiler") + ","
+                + "\"content\":" + (state.equals("edited")
+                ? "{\"markdown\":\"now\",\"preview\":\"as it reads  today\\n\"}" : "null") + ","
                 + "\"removedByCategory\":" + by + ",\"score\":41.0,\"commentCount\":9.0,\"voteState\":\"DOWN\"}";
     }
 

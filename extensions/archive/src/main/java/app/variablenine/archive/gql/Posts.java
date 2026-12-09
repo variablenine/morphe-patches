@@ -81,6 +81,19 @@ public final class Posts implements Feed {
         return name instanceof String ? (String) name : null;
     }
 
+    /**
+     * The app asks for two things only on the signed-in person's own profile, and says
+     * for every other profile that it does not want them.
+     */
+    @Override
+    public Boolean own(JSONObject variables) {
+        Object recovery = variables.opt("includePostPreviewPostRecoveryInfo");
+        Object nudge = variables.opt("includePostPreviewNudgeCrossPostInfo");
+        if (Boolean.TRUE.equals(recovery) || Boolean.TRUE.equals(nudge)) return Boolean.TRUE;
+        if (Boolean.FALSE.equals(recovery) && Boolean.FALSE.equals(nudge)) return Boolean.FALSE;
+        return null;
+    }
+
     @Override
     public Page read(String text) {
         JsonText.check(text);
@@ -206,6 +219,25 @@ public final class Posts implements Feed {
             if ("UP".equals(v) || "DOWN".equals(v)) vote = v;
         }
 
+        // Marked as mature or as a spoiler when the archive saw it, or on Reddit today.
+        // The archive mostly saw a post in its first minutes, and marks are often set later.
+        boolean mature = post.over18 || (there && Boolean.TRUE.equals(now.opt("isNsfw")));
+        boolean spoiler = post.spoiler || (there && Boolean.TRUE.equals(now.opt("isSpoiler")));
+
+        // A post that is up reads the way it reads on Reddit today. Its text may have
+        // been changed since the archive saw it.
+        String title = Text.line(post.title);
+        String today = null;
+        if (fate.live) {
+            Object t = now.opt("postTitle");
+            if (t instanceof String && !Text.line((String) t).isEmpty()) title = Text.line((String) t);
+            JSONObject content = now.optJSONObject("content");
+            Object preview = content == null ? null : content.opt("preview");
+            if (preview instanceof String && !((String) preview).trim().isEmpty()) {
+                today = Text.shortened((String) preview);
+            }
+        }
+
         JSONArray cells = new JSONArray();
 
         JSONObject metadata = cell("MetadataCell", "metadata_", full);
@@ -213,7 +245,7 @@ public final class Posts implements Feed {
         metadata.put("authorName", "u/" + Text.line(post.author));
         metadata.put("color", new JSONObject().put("__typename", "NativeCellColor"));
         // The line under which the post is filed. The app opens that community on a tap, by this name.
-        metadata.put("detailsString", post.subredditPrefixed == null ? "" : post.subredditPrefixed);
+        metadata.put("detailsString", Text.line(post.subredditPrefixed));
         metadata.put("detailsLink", JSONObject.NULL);
         // The app turns a missing address into the word "null" and tries to load that.
         metadata.put("iconPath", "");
@@ -232,16 +264,15 @@ public final class Posts implements Feed {
         metadata.put("trend", JSONObject.NULL);
         cells.put(metadata);
 
-        String title = Text.line(post.title);
         JSONObject titleCell = cell("TitleCell", "title_", full);
         titleCell.put("title", fate.label + (title.isEmpty() ? "(no title)" : title));
         titleCell.put("isVisited", false);
         cells.put(titleCell);
 
-        if (post.over18 || post.spoiler) {
+        if (mature || spoiler) {
             JSONArray marks = new JSONArray();
-            if (post.over18) marks.put("NSFW");
-            if (post.spoiler) marks.put("SPOILER");
+            if (mature) marks.put("NSFW");
+            if (spoiler) marks.put("SPOILER");
             JSONObject indicators = cell("IndicatorsCell", "indicators_", full);
             indicators.put("appCategories", JSONObject.NULL);
             indicators.put("indicators", marks);
@@ -252,10 +283,10 @@ public final class Posts implements Feed {
         // Of a post marked as mature or as a spoiler, the row shows the title and the
         // mark, no text and no picture. Reddit shows those or not by settings of the
         // signed-in person that cannot be seen from here.
-        boolean plain = !post.over18 && !post.spoiler;
+        boolean plain = !mature && !spoiler;
         String address = post.self ? null : address(post.url);
         if (address == null) {
-            String body = plain ? Text.preview(post.selftext) : "";
+            String body = !plain ? "" : today != null ? today : Text.preview(post.selftext);
             if (!body.isEmpty() && !isPlaceholder(body)) {
                 JSONObject text = cell("PreviewTextCell", "preview_", full);
                 text.put("text", body);
@@ -271,7 +302,7 @@ public final class Posts implements Feed {
             JSONObject link = cell("LinkCell", "link_", full);
             // The app opens this address on a tap.
             link.put("path", address);
-            link.put("domain", domain(post, address));
+            link.put("domain", site(address));
             link.put("media", small == null ? JSONObject.NULL : media(small));
             cells.put(link);
         }
@@ -363,13 +394,26 @@ public final class Posts implements Feed {
                 || url.endsWith(".gif") || url.endsWith(".webp");
     }
 
-    /** The site a link leads to, as the archive stored it or read off the link. */
-    private static String domain(Thing post, String address) {
-        if (post.domain != null && !post.domain.trim().isEmpty()) return Text.line(post.domain);
+    /**
+     * The site a link leads to, read off the link itself. The archive stores a name for
+     * the site as well. It is not used: the name shown next to a link has to be the
+     * place a tap on it leads to, whatever is stored.
+     *
+     * @param address what {@link #address} returned
+     */
+    static String site(String address) {
         int start = address.indexOf("//") + 2;
         int end = start;
         while (end < address.length() && "/?#".indexOf(address.charAt(end)) < 0) end++;
-        return Text.line(address.substring(start, end));
+        String host = address.substring(start, end);
+        // A name and password in front of the site: https://name:word@site/
+        host = host.substring(host.lastIndexOf('@') + 1);
+        // The port behind it. A numeric address of the newer kind stands in brackets and has colons of its own.
+        int port = host.startsWith("[") ? host.indexOf(':', host.indexOf(']') + 1) : host.indexOf(':');
+        if (port >= 0) host = host.substring(0, port);
+        host = host.toLowerCase(Locale.ROOT);
+        if (host.startsWith("www.")) host = host.substring(4);
+        return Text.line(host);
     }
 
     @Override

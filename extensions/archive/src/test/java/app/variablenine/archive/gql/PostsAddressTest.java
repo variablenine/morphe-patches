@@ -25,6 +25,26 @@ public class PostsAddressTest {
     }
 
     @Test
+    public void theSiteIsReadOffTheAddress() {
+        assertEquals("example.com", Posts.site("https://example.com/a?b=1"));
+        assertEquals("example.com", Posts.site("https://www.example.com"));
+        assertEquals("example.com", Posts.site("HTTPS://WWW.EXAMPLE.COM/A"));
+        assertEquals("example.com", Posts.site("http://example.com:8080/x"));
+        assertEquals("sub.example.co.uk", Posts.site("https://sub.example.co.uk/"));
+        // A name in front of the site is not the site.
+        assertEquals("evil.example", Posts.site("https://trusted.example@evil.example/"));
+        assertEquals("evil.example", Posts.site("https://trusted.example:443@evil.example:8443/x"));
+        assertEquals("evil.example", Posts.site("https://a@trusted.example@evil.example/x"));
+        // An @ further on is part of the page's address.
+        assertEquals("example.com", Posts.site("https://example.com/@someone"));
+        assertEquals("example.com", Posts.site("https://example.com?to=x@evil.example"));
+        assertEquals("example.com", Posts.site("https://example.com#@evil.example"));
+        assertEquals("[2001:db8::1]", Posts.site("http://[2001:db8::1]:8080/x"));
+        assertEquals("[2001:db8::1]", Posts.site("http://[2001:db8::1]/x"));
+        assertEquals("192.0.2.7", Posts.site("http://192.0.2.7:81/"));
+    }
+
+    @Test
     public void everythingElseIsNoAddress() {
         String[] refused = {
                 "javascript:alert(1)",

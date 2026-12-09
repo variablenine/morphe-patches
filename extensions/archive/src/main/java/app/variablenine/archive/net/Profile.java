@@ -20,6 +20,7 @@ import java.util.concurrent.TimeoutException;
 
 import app.variablenine.archive.core.Log;
 import app.variablenine.archive.core.Notice;
+import app.variablenine.archive.core.Own;
 import app.variablenine.archive.gql.Comments;
 import app.variablenine.archive.gql.Feed;
 import app.variablenine.archive.gql.Notes;
@@ -295,6 +296,11 @@ final class Profile {
 
                 Object after = gql.variables.opt("after");
                 if (after == null || after == JSONObject.NULL) {
+                    // The person's own profile is nobody else's business: see Own. Decided
+                    // here, where a list starts, and not again for its later pages.
+                    Boolean own = feed.own(gql.variables);
+                    if (own != null) Own.said(user, own);
+                    if (Own.is(user)) return null;
                     return new Plan(feed, gql, user, Cursor.start(), true, request);
                 }
                 // A cursor of Reddit's: a list whose first page was handed on untouched. It stays that way.

@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import app.variablenine.archive.gql.Written;
+import app.variablenine.archive.core.OwnTesting;
 import app.variablenine.archive.shift.ShiftTesting;
 
 /**
@@ -47,6 +48,7 @@ public class WrittenTest {
     @After
     public void tearDown() {
         ShiftTesting.restore();
+        OwnTesting.restore();
         archive.close();
     }
 

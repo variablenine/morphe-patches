@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import app.variablenine.archive.core.OwnTesting;
 import app.variablenine.archive.core.Times;
 import okhttp3.Interceptor;
 import okhttp3.MediaType;
@@ -70,12 +71,17 @@ final class MiniApp {
     /** Posts: the flairs the list is narrowed down to. */
     final JSONArray flairs = new JSONArray();
 
+    /** Who is signed in. Null: nobody. */
+    String viewer = "The_Viewer";
+
     /** Posts the app knows all about, for its menu and its buttons: ids without t3_. */
     final Set<String> known = new HashSet<>();
     /** How many of the app's questions about posts came back with an answer it threw away. */
     int thrownAway;
 
     MiniApp() {
+        // The app keeps the accounts that are signed in with Android.
+        OwnTesting.signedIn(viewer);
         // The app's own interceptors: one that adds who is signed in, then the one that sends.
         Interceptor signIn = chain -> chain.proceed(chain.request().newBuilder()
                 .header("Authorization", "Bearer app-token").build());
@@ -125,6 +131,9 @@ final class MiniApp {
                 .put("experimentOverrides", new JSONArray())
                 .put("feedFilters", new JSONObject().put("flairAllowList", flairs)));
         variables.put("includeGoldInfo", true).put("includeMuxedMp4s", false).put("includePollsOnFeed", true);
+        // Two things the app wants on the signed-in person's own profile only.
+        boolean own = viewer != null && viewer.equalsIgnoreCase(user);
+        variables.put("includePostPreviewPostRecoveryInfo", own).put("includePostPreviewNudgeCrossPostInfo", own);
         return variables;
     }
 

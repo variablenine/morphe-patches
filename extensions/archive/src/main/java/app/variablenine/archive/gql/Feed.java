@@ -22,6 +22,12 @@ public interface Feed {
     String user(JSONObject variables);
 
     /**
+     * @param variables the variables of the app's request
+     * @return whether the request says that the list is the signed-in person's own. Null if it does not say.
+     */
+    Boolean own(JSONObject variables);
+
+    /**
      * @param text Reddit's answer
      * @return null to leave the answer alone: Reddit reported an error, or the answer is
      * not built the way this version of the patch knows

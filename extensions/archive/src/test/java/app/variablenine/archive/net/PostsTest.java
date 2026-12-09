@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import app.variablenine.archive.core.OwnTesting;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Headers;
 import okhttp3.Response;
@@ -47,6 +48,7 @@ public class PostsTest {
     @After
     public void tearDown() {
         ShiftTesting.restore();
+        OwnTesting.restore();
         archive.close();
     }
 
@@ -487,6 +489,73 @@ public class PostsTest {
     }
 
     @Test
+    public void aPostThatIsUpReadsAsItReadsToday() throws Exception {
+        app.reddit.shape = "banner";
+        for (int i = 0; i < 3; i++) archived(i);
+        now(0, "edited");
+        now(1, "up");
+        now(2, "moderator");
+        List<MiniApp.Row> rows = app.scrollPosts(USER);
+        assertEquals("[Not shown on profile] As Reddit has it", rows.get(0).title);
+        assertEquals("as it reads today", rows.get(0).preview);
+        // Where Reddit sends no title and no text, the archive's stay.
+        assertEquals("[Not shown on profile] archived 1", rows.get(1).title);
+        assertEquals("text of p1", rows.get(1).preview);
+        // What was removed is shown as the archive has it, whatever Reddit says in its place today.
+        assertEquals("[Removed by moderators] archived 2", rows.get(2).title);
+        assertEquals("text of p2", rows.get(2).preview);
+    }
+
+    @Test
+    public void aMarkThatWasSetAfterTheArchiveLookedCountsToo() throws Exception {
+        JSONObject images = new JSONObject().put("images", new JSONArray().put(new JSONObject()
+                .put("source", new JSONObject().put("url", "https://preview.redd.it/pic.jpg?width=640&amp;s=abc")
+                        .put("width", 640).put("height", 320))));
+        // The archive saw none of these marked. 0, 1: text. 2: one picture. 3: a link with a small picture.
+        archived(0);
+        archived(1);
+        archived(2).put("is_self", false).put("selftext", "").put("url", "https://i.redd.it/pic.jpg")
+                .put("post_hint", "image").put("preview", images);
+        archived(3).put("is_self", false).put("selftext", "").put("url", "https://example.com/page")
+                .put("thumbnail", "https://b.thumbs.redditmedia.com/abc.jpg").put("thumbnail_width", 140)
+                .put("thumbnail_height", 78);
+        // 4: marked when the archive saw it, and not on Reddit today.
+        archived(4).put("over_18", true);
+        now(0, "mature");
+        now(1, "spoiler");
+        now(2, "mature");
+        now(3, "spoiler");
+        now(4, "up");
+        List<MiniApp.Row> rows = app.scrollPosts(USER);
+        assertEquals(range(0, 5), ids(rows));
+        assertEquals("[\"NSFW\"]", rows.get(0).cell("IndicatorsCell").getJSONArray("indicators").toString());
+        assertNull(rows.get(0).cell("PreviewTextCell"));
+        assertEquals("[\"SPOILER\"]", rows.get(1).cell("IndicatorsCell").getJSONArray("indicators").toString());
+        assertNull(rows.get(1).cell("PreviewTextCell"));
+        assertEquals(Arrays.asList("MetadataCell", "TitleCell", "IndicatorsCell", "LinkCell", "ActionCell"),
+                kinds(rows.get(2)));
+        assertTrue(rows.get(2).cell("LinkCell").isNull("media"));
+        assertEquals("[\"SPOILER\"]", rows.get(3).cell("IndicatorsCell").getJSONArray("indicators").toString());
+        assertTrue(rows.get(3).cell("LinkCell").isNull("media"));
+        // Either mark is enough. Which of the two is right cannot be told from here.
+        assertEquals("[\"NSFW\"]", rows.get(4).cell("IndicatorsCell").getJSONArray("indicators").toString());
+        assertNull(rows.get(4).cell("PreviewTextCell"));
+    }
+
+    @Test
+    public void theSiteNextToALinkIsThePlaceTheLinkLeadsTo() throws Exception {
+        archived(0).put("is_self", false).put("selftext", "").put("url", "https://www.evil.example/login?next=1")
+                .put("domain", "trusted.example");
+        archived(1).put("is_self", false).put("selftext", "").put("url", "https://trusted.example@evil.example/")
+                .put("domain", "trusted.example");
+        List<MiniApp.Row> rows = app.scrollPosts(USER);
+        for (int i = 0; i < 2; i++) assertEquals("evil.example", rows.get(i).cell("LinkCell").getString("domain"));
+        // And the community a post is filed under is one line of plain text, whatever is stored.
+        archived(2).put("subreddit_name_prefixed", "r/te\nst&amp;");
+        assertEquals("r/te st&", row(app.scrollPosts(USER), "p2").cell("MetadataCell").getString("detailsString"));
+    }
+
+    @Test
     public void whatKindOfPostDecidesWhatIsUnderTheTitle() throws Exception {
         String preview = "https://preview.redd.it/pic.jpg?width=%d&amp;format=pjpg&amp;auto=webp&amp;s=abc";
         JSONArray sizes = new JSONArray();
@@ -586,6 +655,27 @@ public class PostsTest {
         assertEquals(0, rows.get(1).cell("ActionCell").getLong("commentCount"));
         assertEquals(0, rows.get(2).cell("ActionCell").getLong("score"));
         assertEquals(0, rows.get(2).cell("ActionCell").getLong("commentCount"));
+    }
+
+    @Test
+    public void theAppSaysWhenAProfileIsThePersonsOwn() throws Exception {
+        // Signed in under a name that is not among the accounts Android has.
+        OwnTesting.signedIn();
+        app.viewer = USER;
+        for (int i = 0; i < 3; i++) listed(i);
+        for (int i = 0; i < 5; i++) archived(i);
+        assertEquals(range(0, 3), ids(app.scrollPosts(USER)));
+        assertEquals(0, archive.asked.size());
+        assertEquals(0, lookups().size());
+        // The request for the comments of a profile does not say whose it is. What the
+        // request for the posts said is remembered.
+        archive.comment("c1", timeOf(1), USER, "a comment");
+        assertEquals(0, app.scroll(USER).size());
+        assertEquals(0, archive.asked.size());
+        // Somebody else's profile is looked up as ever.
+        archive.post("q1", timeOf(1), "Somebody_Else", "a post");
+        assertNotNull(row(app.scrollPosts("Somebody_Else"), "q1"));
+        assertEquals(1, archive.asked.size());
     }
 
     @Test
