@@ -12,7 +12,7 @@ never contain code copied from them. It holds three patches:
 |---|---|---|---|
 | `Duet reminders` | YouTube | `com.google.android.youtube` | merges the extension, adds a provider, a notification listener service and `<queries>` entries to the manifest |
 | `Duet reminders` | Reddit | `com.reddit.frontpage` | the same |
-| `Profile archive` | Reddit | `com.reddit.frontpage` | merges its own extension, adds a provider, and adds one call to the app's network library. Not selected by default. |
+| `Profile archive` | Reddit | `com.reddit.frontpage` | merges its own extension, adds a provider, adds one call to the app's network library, and one at the end of every constructor of the app's keeper of settings. Not selected by default. |
 
 The Duet reminders patches match **no code of the apps** (no fingerprints), so an app update cannot
 break them. What can break them is a change on the Morphe side. That is what the upstream check
@@ -58,6 +58,10 @@ Layout:
 8. **Profile archive stays off by default** (`default = false`), and its description keeps saying
    where it sends what. It tells a third party which profiles a person looks at. That is for each
    person to switch on, not for an update to switch on for them.
+9. **Profile archive shows nobody what their app would not show them.** What it adds keeps to the
+   app's own answer about mature content and to Reddit's own answer about each post. Where one of
+   the two is missing it adds less, never more. The rule is written out under
+   [Who is shown what](#who-is-shown-what), and every part of it has a test that fails without it.
 
 ## How a release happens
 
@@ -182,9 +186,29 @@ they finish rather than waiting to be told.
   `PostsByIds` and `LiveCommentsByIds` (their ids are constants in `gql/Posts.java` and
   `gql/Comments.java`), 35 things to a question, all questions of a page at the same time. The
   notes in front of the rows come from that (`gql/Fate.java`).
-- The app also asks `PostsByIds` for every post it shows and drops a whole answer that has a gap.
-  Once the patch has put archived posts into a list, it takes the gaps out of those answers
-  (`net/Hydration.java`).
+- For comments it also asks `PostsByIds` about the posts they are under, each post once: Reddit
+  says of a post, and of nothing else, whether it keeps it from the person who asks and how it is
+  marked today. And it asks the archive for those posts (`/api/posts/ids`, fields `id`, `title`,
+  `over_18`) where a comment's own record lacks the title or the mark: the archive stores both
+  with a comment only since about the middle of 2026.
+- The app also asks `PostsByIds` for every post it shows, 35 at a time, and drops a whole answer
+  that has nothing in the place of a post or an `UnavailablePost` in it. Once the patch has put
+  archived posts into a list, it takes those two out of such answers (`net/Hydration.java`).
+  Anything else that is not a post the app passes over by itself: it asks that question without
+  the shells of deleted posts (`includeDeletedPosts` off, in `RedditLinkRepository`), so those
+  come back as the name of their kind alone, and what has no post in it is skipped where the
+  answer is read. Asked with the shells, the app's code would fail on an entry that is neither a
+  post nor such a shell ("Either postContentFragment or deletedPostFragment must be present").
+  That is a thing to look at again in a new version of the app.
+- The patch changes a second piece of the app: the constructors of the object that keeps the
+  account's settings (`com.reddit.account.repository.c` in 2026.40.0) hand each new object to
+  `core/Viewer.keeper`, together with the name of its method that says whether mature content is
+  shown (`j()` there: the account's own switch, and while browsing anonymously the switch the app
+  stores as `nsfw_over18_enabled`). `Viewer.mature()` calls that method when a page is put
+  together. The class and the method are renamed with every version of Reddit, so they are found
+  by what the method does (`ViewerHook.kt`): the only thing in this patch that is matched by
+  shape. Because the app's own method answers, a patch that changes its answer is followed
+  without knowing about it. The official "Permanently disable NSFW content" does exactly that.
 
 ### What it holds itself to
 
@@ -202,12 +226,11 @@ Each of these is there for a reason that is easy to undo by accident.
   interceptor like the app's own. The thread it runs on (`Profile.Worker`) carries the question to
   send in its place, and that is how the two are told apart.
 - **Nothing a page waits for is without a limit**: 7 s for the archive, then 3 s for the questions
-  to Reddit and for the titles of posts (`ARCHIVE_NS`, `DETAILS_NS` in `Profile.java`). A page that
-  ends up without rows and is not the last is put together again from the next part of the
-  archive, up to three more times. Further down a list, a pause the archive asked for is waited
-  out once if it is at most 30 s. All of it ends at once when the app cancels its call, which it
-  does when the person leaves the screen. An answer that is there is used, however late it is
-  looked at.
+  to Reddit and for the archive's records of posts (`ARCHIVE_NS`, `DETAILS_NS` in `Profile.java`). A
+  page that ends up without rows and is not the last is put together again from the next part of the
+  archive, up to three more times. Further down a list, a pause the archive asked for is waited out
+  once if it is at most 30 s. All of it ends at once when the app cancels its call, which it does
+  when the person leaves the screen. An answer that is there is used, however late it is looked at.
 - **Whoever does not answer is left alone for a while.** The archive: after two requests in a row
   that failed or were not answered in time, for a minute, doubling up to ten
   (`ArcticShift.failed`), and for as long as it says when it answers 429. Reddit's questions by
@@ -231,9 +254,142 @@ Each of these is there for a reason that is easy to undo by accident.
   archive saw only at its one look says that too (`..., per the archive's first look`) and is not
   treated as a removal.
 - **The questions by id ask for as little as they can.** Every optional part of the two questions
-  is switched off, which is not how the app sends them. Nothing in those parts is read here, and
-  the answers stay small. It also means Reddit can tell these requests from the app's own. The
-  README says so.
+  is switched off, except the three that are read here: deleted posts, the reason a post is kept
+  back, and the community a post is in. That is not how the app sends them. The answers stay
+  small. It also means Reddit can tell these requests from the app's own. The README says so.
+
+### Who is shown what
+
+Rule 9, written out. `R` is a row from the archive. `X` is the post it is about: the post itself,
+or for a comment the post it is under. Steps 1 to 4 are in `Profile.describe`, `Feed.withheld`,
+`Feed.mature` and `Feed.answered` (`gql/Posts.java`, `gql/Comments.java`, `gql/Fate.java`), with
+what counts as an answer also in `ListPage.byId` and `Profile.note`. Step 5 is in `Profile.merge`,
+step 6 in `Profile.details`.
+
+1. **Reddit is asked about `X`** by its id, for everybody and whatever their settings. If it
+   answers with an `UnavailablePost`, `R` is not added. That is how Reddit says that it keeps a
+   post from the person who asks.
+2. **Whether `R` is mature** has three answers. *Yes* if anybody says so: the archive's record of
+   `R`, the archive's record of `X`, Reddit's `isNsfw` for `X` today, or the `isNsfw` of the place
+   Reddit names with `X` (its community, or the profile for a post on somebody's profile). One yes
+   is enough, whoever else says no, because the marks were looked at at different times and are
+   often set late. *No* only if somebody who can know says so: for a post Reddit returns today that
+   is Reddit alone (`isNsfw` false), for a post Reddit does not return it is the archive. Otherwise
+   *nobody said*, and that counts as mature. A record's mark is read as a yes in any form it comes
+   in and as a no only as JSON's `false` (`Thing.mark`).
+3. **Whether Reddit answered about `X`**: it was asked and what came back is understood. That is
+   a `SubredditPost` or `ProfilePost`, the shell of a deleted post, or nothing for `X` in an answer
+   that is otherwise complete. Anything else is no answer: an error, no answer in time, a
+   question that was not sent because Reddit turned the last ones down, an answer that looks cut
+   short, a kind of answer no version of the app knows.
+
+   Not everything in an answer says which post it is about. The question asks for the id of a
+   post kind by kind, and of a kind it has no words for, all that comes back is the name of the
+   kind. Two of those are known and mean that a post is gone, which is what a missing post counts
+   as anyway: nothing at all in the place of a post, and a kind whose name starts with `Deleted`
+   (`DeletedProfilePost`, the shell of a post that was deleted from somebody's profile, always
+   comes this way). Anything else without an id that can be read may be a new way of saying no,
+   and about any of the posts the answer does not name. Then there is no answer about any of
+   those (`LookupAnswer.unplaced`).
+
+   The same goes for an answer that says something about a post twice, or about a post that was
+   not asked about: either may stand where the word about another post was expected, so there
+   is no answer about the posts it does not name (`ListPage.byId`, `Profile.note`). Where the
+   two things said about one post are not the same, neither is taken, and there is no answer
+   about that post either.
+4. **Where the app shows mature content**, `R` is left out if it is mature (or nobody said) *and*
+   Reddit did not answer. **Where it does not**, `R` is left out if it is mature (or nobody said)
+   *or* Reddit did not answer.
+5. **A row that is left out leaves no trace** in the list. If rows were left out only for want of
+   an answer, a message says so. If that leaves nothing of the archive's for a page, the page is
+   put together as if the archive had not answered, and the archive is not asked for more for
+   that page: its rows could not be shown anyway.
+6. **Which posts the archive is asked about** in its second request depends on what its own
+   records lack, never on the person's setting. How often the archive is asked can depend on it
+   (a page that ends up empty is put together again from older things), and the README says so.
+
+What the rule rests on, and what it cannot do:
+
+- `Viewer.mature()` is the app's switch and nothing more. Reddit also keeps mature content from
+  people because of their age, an age they have not shown, or the law where they are. Nothing in
+  the app's code says that the switch knows of those. That is what step 1 is for, and why nothing
+  mature is added without Reddit's answer (step 4).
+- Where the app cannot be asked (the keeper never reported, its method is gone or fails),
+  `Viewer.mature()` says no and the log (tag `ProfileArchive`) says `mature setting not read:`
+  with the kind of failure (see "When it fails").
+- A comment is judged by its post. Reddit's answer about a comment says nothing of this kind.
+- Somebody who is shown mature content and gets no answer from Reddit is shown what the archive
+  knows as not mature. If Reddit keeps such a post from them for another reason, it is shown all
+  the same. The README says so.
+- That Reddit answers with an `UnavailablePost` at all was read from the app (the question's
+  text has the fragment, and the app throws away a whole answer that holds such a post). It has
+  not been seen. See "Never seen".
+- With the shell of a post that was deleted from somebody's profile Reddit names no profile. So
+  whether that profile is one for adults is not learned, and such a post is judged by the mark
+  the archive saw on the post itself.
+- A community that has gone private, was banned or was put under quarantine since the archive
+  looked is not treated differently. Whatever Reddit answers about its posts is weighed by the
+  steps above like any other answer.
+- A post of which nobody says whether it is mature is added only for somebody who is shown mature
+  content, and is drawn like a mature one, without text and picture, and without the mark
+  (`Posts.edge`).
+
+The tests are `net/ProfileTest`, `net/PostsTest` and `gql/WhoIsShownWhatTest`, each also in a
+variant that runs on the simulated Android. When this rule is changed, check the tests the way
+they were checked when it was written: break the rule on purpose, one small way at a time (a
+condition dropped, a yes ignored, a no assumed), and see that a test fails each time. A way of
+breaking it that no test notices is a missing test.
+
+### Next to the official patches
+
+Every official patch for Reddit (v2.5.0) was read for how it could meet this one: the official
+sources, and the app (2026.40.0) as it is after patching. Nothing was run on a phone. What came
+of it:
+
+- **Permanently disable NSFW content** changes the answer of the method that `Viewer.mature()`
+  asks. That is why the patch asks the app and keeps no switch of its own: the first version did
+  not ask, and added mature rows with that patch switched on.
+- **The feed's filters** (Keyword filters, Flair filters, Content-type filter, Hide interactive
+  posts, Show flairs in home feed) are calls at the start of one method that every list of feed
+  elements goes through, the two lists of a profile included. They see the patch's rows as they
+  see Reddit's. Keyword filters are regular expressions that ignore case. They are matched
+  against the text of the title, which starts with the patch's note, and against the text of the
+  `Link` the app builds from its own `PostsByIds` answer, which the row may not show. Flair
+  filters know a post's flair from a flair element, which the patch does not write, or from that
+  `Link`. Comments are not matched against keywords at all. Not traced: whether the list goes on
+  loading when a keyword rule hides every row of a page, which on a hidden profile are all the
+  patch's.
+- **Double-tap to upvote** (off until somebody switches it on) sends the vote of the row's score
+  bar. The app's vote handler stops when it has no `Link` for the post, as it does for the
+  button, and the arrow is drawn all the same.
+- **Clone app** renames the package and rewrites every provider authority that starts with the
+  old name, after all patches have run, so the authority follows (rule 3). `Own` finds the app's
+  kinds of account by the package they belong to. In a clone installed next to the original app,
+  Android keeps the kind of account with the app that registered it first (read in Android's
+  source, not tried on a phone). Then none belongs to the clone, the accounts are not read (the
+  log says `accounts not read`), and a profile counts as somebody else's only once the app's
+  request for its posts has said so: its Comments tab is filled only after its Posts tab, sorted
+  by New, was loaded. That is the safe side.
+- **Start as guest** lets the app run with nobody signed in. Then no account has the profile's
+  name and the request for posts says "not one's own", so the archive is asked about any profile.
+- **Private browsing mode** acts on Reddit 2026.43.0 to 2026.47.0 only, by its own description,
+  and does nothing on 2026.40.0. The app's own anonymous browsing keeps the real accounts with
+  Android, so `Own` still knows them. What the official patch does to them on the versions where
+  it acts was not traced.
+- **Nothing else meets it.** No official patch adds code to the app's OkHttp client or changes
+  a request or an answer on its way (their own requests are made with `HttpURLConnection`). The
+  ones that act on a list act later, on the elements the app has made from the answer. None
+  rewrites calls in every class of the app in a way that reaches the extension (rule 4), and
+  Spoof signature, Change installer source and Disable Play Store updates leave accounts,
+  providers and the archive's connection alone. Override certificate pinning (off unless
+  switched on) makes the whole app trust the certificate authorities a person has installed,
+  and so the connection to the archive as well: that is what it is for. With all of them applied,
+  `scripts/dex-diff.py` finds every class of the extension unchanged and both of the patch's
+  calls in place.
+
+At a new official release, the patches to read again for this are the ones that touch: the
+method that says whether mature content is shown, the feed's element filters, accounts and
+package names, and anything that adds an interceptor or changes `OkHttpClient.Builder.build()`.
 
 ### What it takes for granted, and what guards it
 
@@ -245,7 +401,10 @@ Each of these is there for a reason that is easy to undo by accident.
 | The reading code is still recognised; the other names the extension sends and looks for exist in the app; the ids of the two questions by id are still the app's | `ProfileArchiveRealAppTest`, only with an app file: `-Parchive.redditApk=<base.apk>` |
 | The pages the patch writes are right in every other respect (types, the spelling of a time, numbers that fit) | The extension's tests, by what was learned from Reddit 2026.40.0. For a new version, see "Trying the app's own reading code" below. |
 | Arctic Shift answers as it did | `shift/ArcticShift.java` treats everything else as "no answer". Then the lists are Reddit's alone. |
-| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time and the notes rest on the archive's word, and say so. |
+| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time. Without an answer about the posts it then adds nothing where mature content is off, and only what the archive knows as not mature where it is on, and its message says "no answer from Reddit about the archived ...". Where rows are added, their notes rest on the archive's word, and say so. |
+| The app has one method that says whether mature content is shown, in a class whose constructors can be made to report | `ViewerHook.kt`, while patching: it looks for a method that takes nothing, returns yes or no, names the stored setting `nsfw_over18_enabled` and calls `AccountPreferences.getOver18()`. None, or more than one, or a class that cannot be changed safely (seven checks in `settingsKeeper()`, such as a constructor that catches errors or reuses the register of the new object): the patch refuses the app, and the message says which. |
+| That method is the one the app's screens go by | Read from Reddit 2026.40.0. Found by the same shape in 2026.10.0, 2026.24.0, 2026.37.0 and 2026.49.0 (`b.j()`, `b.i()`, `c.j()`, `c.k()` of `com.reddit.account.repository`). Not checked while patching beyond the shape. `scripts/dex-diff.py --keeper` shows in a patched app which method is asked and whether another patch has changed it. |
+| Reddit says `UnavailablePost` for a post it keeps from the person who asks, and names the `isNsfw` of a post's community or profile with it | Read from the text of the app's `PostsByIds` question in 2026.40.0. `ProfileArchiveRealAppTest` checks that the app still has the names. What the servers do: see "Never seen". |
 | The app keeps its accounts with Android under their user names, and its request for posts says whether the profile is one's own | Read from Reddit 2026.40.0 (`RedditSession` is made from an account's name; the two variables are set where the app compares the profile's name with the session's). No check while patching. If either goes, `Own` errs on the side of not asking the archive. |
 
 A refusal while patching is the intended way for this patch to fail: nothing is broken for anyone,
@@ -267,6 +426,32 @@ patch lose it with the next Reddit version.
 - **"... it no longer asks for a list named X".** The app loads that tab another way. This needs
   the full work again: the new question, its variables and the form of its answer. Until then
   there is nothing to release. Say so on the pull request.
+- **"This version of Reddit does not keep its setting for mature content where ..."**, or
+  **"... has more than one place that says whether mature content is shown (...)"**. The method
+  `ViewerHook.kt` looks for is gone or no longer the only one of its shape. Find in the new app
+  what the settings screen and the feeds ask before they show something mature (in 2026.40.0:
+  `session.isIncognito() ? store("nsfw_over18_enabled") : accountPreferences.getOver18()`), and
+  describe that in `saysWhetherMatureIsShown`. Do not make the patch pick one of several by
+  guessing: the wrong one shows mature content to somebody who has it off, or hides it from
+  everybody without a word.
+- **"The part of this version of Reddit that keeps the setting for mature content (...) is built
+  in a way this patch does not know: ..."** The method was found, and its class cannot be changed
+  in the way that the top of `ViewerHook.kt` shows to be sound. The message ends with what was
+  found, one of the seven checks in `settingsKeeper()`: nothing in the app makes the object, or
+  one of its constructors has no code, catches errors, has a single register, has fewer registers
+  than parameters, reuses the register of the object it makes, or never returns. Read the
+  constructor in the new app and extend the change so that it is sound there too, with a case in
+  `ProfileArchivePatchTest` that has the same form.
+- **Nothing mature is ever added, on a phone where mature content is on.** The app could not be
+  asked. The log (tag `ProfileArchive`) says `mature setting not read:` and the kind of failure,
+  no more: `IllegalStateException` (no keeper has reported, or the app has thrown the last one
+  away), `NoSuchMethodException` (the keeper has no method of that name that takes nothing and
+  returns yes or no), or `InvocationTargetException` (the app's own method failed).
+- **"no answer from Reddit about the archived posts" (or comments) on every profile.** Reddit does
+  not answer `PostsByIds` the way the patch sends it. Compare what the patch sends
+  (`Posts.lookupVariables`, `Posts.lookupId`) with the app's own question, as for the "ids of the
+  questions by id" below. Until that is fixed the patch adds nothing for people who have mature
+  content off, which is what rule 9 asks for.
 - **`ProfileArchiveRealAppTest`: "kinds whose reading code was not recognised".** The patch still
   applies, but it no longer guards that kind. Either the field names by which the code is found
   have changed (second part of the line in `Written.java`), or the app's build now puts such code
@@ -274,18 +459,42 @@ patch lose it with the next Reddit version.
 - **`ProfileArchiveRealAppTest`: "names the extension relies on and this app does not have".**
   Find out what took the name's place in the app, and where the extension uses the name.
 - **`ProfileArchiveRealAppTest`: "ids of the questions by id".** The app asks `PostsByIds` or
-  `LiveCommentsByIds` in a newer form. Reddit normally keeps answering the old form for a long
-  time, so this is a warning, not an outage. Read the new id and the variables from the app's
-  class for that question, compare them with `lookupVariables` and with what `Fate` and
-  `Posts.withoutGaps` read from the answer, then change `lookupId`.
+  `LiveCommentsByIds` in another form than the patch sends. The patch sends the form of
+  2026.40.0 whatever the app is, and Reddit has to keep answering that form for 2026.40.0 itself
+  to keep working, so this is a warning, not an outage. Whether Reddit answers it to another
+  version of the app has not been tried. Read the new id and the variables from the app's class
+  for that question, compare them with `lookupVariables` and with what `Fate` and
+  `Posts.withoutGaps` read from the answer, then change `lookupId`. Since rule 9 an answer about
+  posts is what most of the patch depends on: see the entry above this one.
+- **`ProfileArchiveRealAppTest` fails where it looks at the keeper of settings** ("constructors of
+  the keeper of settings that do not report", or one of the lines of code it prints). The patch
+  applied and the result is not what `ViewerHook.kt` promises. Do not release. The test prints
+  each constructor's last instructions, which is where to start.
 - **The archive is not asked about anybody** (no message, no archived rows, on every profile).
   `Own` takes every profile for the person's own: Android refused the list of accounts and the
   app's request for posts no longer carries the two variables. The log (tag `ProfileArchive`)
-  then says `accounts not read` and the kind of failure.
+  then says `accounts not read` and the kind of failure. If only the Comments tab stays without
+  archived rows until the Posts tab was loaded, the accounts are not read and the request for
+  posts still says whose profile it is: that is expected in a clone installed next to the
+  original app (see "Next to the official patches").
 - **Arctic Shift changed or is gone.** Nothing shows while patching or in a test. People see
   "no answer from Arctic Shift" on every profile. Its interface is described at
   `https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md`. Reddit has announced
   the end of its public data interface for March 2027, which is what the archive is fed from.
+
+What was found in the versions the official patches listed in December 2026 (v2.5.0). The patch
+applied to each of them:
+
+| Reddit | Keeper of settings | Reading code | Names | Ids of the questions by id |
+|---|---|---|---|---|
+| 2026.10.0 | `b.j()` | not recognised for `ImageCell` | no `LiveCommentsByIds` | not the app's |
+| 2026.24.0 | `b.i()` | recognised | no `LiveCommentsByIds` | not the app's |
+| 2026.37.0 | `c.j()` | recognised | all | not the app's |
+| 2026.40.0 | `c.j()` | recognised | all | the app's |
+| 2026.49.0 | `c.k()` | recognised | all | not the app's |
+
+2026.47.0 and 2026.48.0 could not be downloaded and were not tried. On 2026.49.0 the combined run
+with the official patches was done as well (84 applied, none failed).
 
 ### Trying the app's own reading code
 
@@ -321,6 +530,33 @@ patch was written: there was no phone, and no request to Reddit was made.
 - A question to Reddit as a copy of the app's call, through the app's real network code down to
   Cronet. The tests run it through a real OkHttp client and a stand-in for Reddit.
 - Android handing the app's accounts to the extension. The tests use the simulated Android.
+- What Reddit answers about a post it keeps from an account, and to whom it does that. The app's
+  question asks for an `UnavailablePost` with a reason, and the app throws away a whole answer
+  that holds one. That is all that is known.
+- Whether Reddit marks the posts of a community for adults as mature one by one. The patch does
+  not depend on it: it takes the community's own `isNsfw` as a yes, and for a post on somebody's
+  profile that profile's.
+- What Reddit puts where it has no post to return: nothing in its place, or no place at all. Both
+  are read as "gone". And what it returns for a post that was deleted from somebody's profile:
+  by the text of the app's question that is the name of the kind, `DeletedProfilePost`, without
+  the post's id, because the question asks for the id only of the kinds it names.
+- A kind of answer about a post that no version of the app knows. With an id it is read as no
+  answer about that post. Without one it is read as no answer about every post that the same
+  answer does not name (35 posts are asked about at a time).
+- An answer that says something about a post twice, or about a post that was not asked about.
+  Nothing in the app's code says that Reddit does either. Both are read as no answer about the
+  posts that the same answer does not name, and two different things about one post as no
+  answer about that post.
+- The app's keeper of settings reporting to the extension on a phone, and answering. The changed
+  constructor and the method were run on a computer's Java machine, taken from the patched app
+  (converted with dex2jar, bytecode verification on): patched with this bundle alone, and with
+  the official patches as well. The keeper reports, the account's switch and the one for
+  anonymous browsing are followed, and where the official "Permanently disable NSFW content" has
+  added its call to the method, what that call returns is what comes back. The official patch's
+  own class was a stand-in there: its real one needs a phone.
+- Whether the app's switch for mature content can be on for somebody Reddit keeps mature content
+  from (somebody under age, or whose age Reddit has not checked where it has to). Rule 9 does not
+  rest on the answer: nothing mature is added without Reddit's word about the post.
 
 ## Local building without a GitHub token
 

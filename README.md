@@ -139,16 +139,43 @@ what happened in between (taken down and put back, say) was seen by nobody.
   when the archive looked. Opening the row takes you to Reddit's own page, which shows what Reddit
   shows today. For something removed or deleted that is not the text, and the app has no place
   where the rest of the archived text could be read.
+- **Mature content is added only where your app shows mature content.** The patch asks the app
+  itself, the way the app's own screens do: that is the switch "Show mature content (I'm over 18)"
+  in the app's settings, and while you browse anonymously, what the app keeps for that. Where it
+  is off, nothing mature comes from the archive: no post that was marked as mature when the
+  archive looked, is marked so on Reddit today, or is in a community or on a profile for adults,
+  no comment under such a post, and nothing of which nobody says either way. Because it is the
+  app that answers, a patch that changes its answer is followed too: with Morphe's "Permanently
+  disable NSFW content" switched on, this patch adds nothing mature.
+- **What Reddit does not show to your account is left out.** The patch asks Reddit about every
+  post it would add, and for a comment about the post it is under. If Reddit answers that it
+  does not show that post to your account (by law, or because of your age), the post is left
+  out, and so are the comments under it. Nothing is put in their place, and nothing is said,
+  unless that leaves a page with nothing from the archive at all: then a short message says
+  that Reddit does not show some archived posts or comments to your account.
+- **Without Reddit's answer, less is added, and a short message says so.** Reddit may not answer
+  about a post within the three seconds a page waits, or answer in a way this version of the
+  patch does not understand. And after three of these questions in a row have failed, the patch
+  does not ask them for ten minutes. In all these cases, with mature content off, nothing from
+  the archive is added for that post: only Reddit knows how it is marked today, and marks are
+  often set after the archive looked. With mature content on, what the archive knows as not
+  mature is added, and everything else waits for the answer: only Reddit knows whether it keeps
+  a mature post from your account. So in that one case (mature content on, no answer) something
+  can be added that Reddit keeps from your account for another reason than its being mature.
+- Communities that have gone private, were banned or were put under quarantine since the archive
+  looked get no treatment of their own. What the archive has from them is added by the rules
+  above, like anything else that Reddit no longer returns.
+- The patch knows no more about you than this: the switch, and what Reddit answers about each
+  post. It does not know your age or your country, and does not try to. That Reddit says so when
+  it keeps a post from an account was read from the app's code and has not been seen happen
+  (see [State of testing](#state-of-testing)).
 - Posts marked as mature or as a spoiler are shown with their title and that mark, without text and
-  without picture. The mark counts if it was there when the archive looked or is there on Reddit
-  today. A mark that was set after the archive looked is not known when Reddit gives no answer.
-  Pictures are only ever loaded from Reddit's own servers.
+  without picture. A post of which it is not known whether it is mature is shown the same way,
+  without the mark. Pictures are only ever loaded from Reddit's own servers.
 - **Your own profile is left alone.** The archive is never asked about an account that is signed in
   to the app on your phone. Where the patch cannot tell whether a profile is yours, it does not
   ask either.
-- A post that Reddit says it may not show to your account (by law, or because of your age) is left
-  out. That works only as far as Reddit says so when asked: not for comments, and not when Reddit
-  gives no answer.
+- The patch has no switch inside the app. To be rid of it, patch Reddit again without it.
 - The archive is run by one person in their spare time and paid for by donations. It is not
   complete and not always there:
   - new comments and posts reach it some hours after they were made (about five hours for comments,
@@ -170,18 +197,60 @@ what happened in between (taken down and put back, say) was seen by nobody.
   come at most once in half a minute.
 - Things that were never public were never archived: private communities, for one.
 
+### Together with the official Morphe patches
+
+The patch is meant to be applied together with the official Morphe patches. Every official patch
+for Reddit (v2.5.0) was read for whether it meets this one, and the app was patched with all of
+them at once (see [State of testing](#state-of-testing)). As far as reading and patching go, none
+of them breaks it and it breaks none of them. Some act on the rows it adds as they do on
+Reddit's own, and a few are worth knowing about:
+
+- **Permanently disable NSFW content.** Followed: with it switched on, nothing mature is added
+  (see [What to expect](#what-to-expect)).
+- **Keyword filters.** They work on archived posts as on any other, and they read the note in
+  square brackets as part of the title: a rule with a word such as "removed", "deleted" or
+  "archive" hides those rows. They also go by the text Reddit has for a post today, which the row
+  may not show. For a removed post that can be "[removed]", so such a row can be there at first
+  and gone when the list is loaded again.
+- **Flair filters.** The patch writes no flair. A flair filter reaches an archived post only
+  after Reddit has returned that post to the app and the list is loaded again, and it never
+  reaches a post that Reddit no longer returns.
+- **Double-tap to upvote.** On a post that Reddit no longer returns a vote does nothing, by the
+  button as by a double tap. The double tap still shows its arrow.
+- **Start as guest**, and any time nobody is signed in: no profile counts as yours then, your own
+  included, so the archive is asked about it like about any other.
+- **Private browsing mode**, and the app's own anonymous browsing: neither stops the questions to
+  the archive. Those never carried your account, and they always carry your network address (see
+  [What it sends where](#what-it-sends-where)). Morphe's patch does nothing on Reddit 2026.40.0;
+  on the versions where it does, it was not looked at.
+- **Clone app.** The patch's own parts take the clone's name with them. In a clone that is
+  installed next to the original app, the patch may not be able to read which accounts are
+  signed in. A profile's Comments tab then gets archived rows only after its Posts tab, sorted
+  by New, was loaded once: that is where the app says whose profile it is.
+- **Search hidden profiles.** It works on the search inside a profile, once it is switched on in
+  Morphe's settings, and reads nothing that this patch changes. The two do not meet.
+
+Not looked at: the official patches' development branch, and patches from other sources.
+
 ### What it sends where
 
 - **To Arctic Shift.** Every page of a profile's Posts or Comments tab that the app loads (when
   you open the tab, scroll on or refresh) asks `arctic-shift.photon-reddit.com` for that person's
   posts or comments: once as a rule, a few times when what comes back leaves the page empty or
   the archive asks for a pause. For comments there can be one more request each time, which names
-  the posts those comments are under, to learn their titles. The archive, and the network service
-  it sits behind (Cloudflare), get:
+  the posts those comments are under, to learn their titles and whether they are marked as
+  mature. The archive, and the network service it sits behind (Cloudflare), get:
   - the name of the profile, and from the requests when you look at it and how far you scroll;
   - your network address;
   - the patch's fixed name for itself, `ProfileArchive/1 (patch for the Reddit Android app)`,
     which is the same for everybody and says nothing about your phone.
+
+  Which posts that second request names depends on what the archive's own records lack, and not
+  on your settings. How often the archive is asked can depend on them. When a page would come out
+  with no rows at all, Reddit's own included, because everything the archive returned for it is
+  left out for what it is (a run of mature posts with mature content off, say, or of posts that
+  Reddit keeps from your account), the archive is asked for older things, up to three more times
+  for a page. Somebody who reads the archive's logs closely could take a guess at that.
 
   They do not get your Reddit account: these requests are made apart from the app's own and carry
   nothing that says who is signed in. For the same reason your own profile is never looked up
@@ -190,11 +259,12 @@ what happened in between (taken down and put back, say) was seen by nobody.
   logs. It is not run by Reddit and not by the author of this patch. This is why the patch is off
   unless you switch it on.
 - **To Reddit.** To learn what Reddit says today about what the archive returned, the app asks
-  Reddit about those posts and comments by their ids, with two questions the app itself uses
-  elsewhere (`PostsByIds` and `LiveCommentsByIds`). They go through the app's own network code and
-  so are made as you, like everything the app sends. They are requests of their own, and they ask
-  for fewer details than the app does, so Reddit could tell them from the app's own. Reddit can in
-  any case see that your app asked about things it had not listed.
+  Reddit about those posts and comments by their ids, and for comments also about the posts they
+  are under, with two questions the app itself uses elsewhere (`PostsByIds` and
+  `LiveCommentsByIds`). They go through the app's own network code and so are made as you, like
+  everything the app sends. They are requests of their own, and they ask for fewer details than
+  the app does, so Reddit could tell them from the app's own. Reddit can in any case see that your
+  app asked about things it had not listed.
 - Reddit's User Agreement does not allow modified apps. That holds for every patched app, whatever
   the patch. No public report of Reddit acting against someone for using a patched copy of its own
   app was found when this was written (December 2026). That is not a promise.
@@ -202,24 +272,51 @@ what happened in between (taken down and put back, say) was seen by nobody.
 ### If patching says the patch was not applied
 
 Before it changes anything, the patch looks at the app in front of it: whether the network code it
-hooks into is what it expects, and whether the app still reads a list the way the patch writes
-its rows. A newer Reddit can differ. Patching then fails with a message that says what was found,
-instead of producing an app that shows errors. Switch Profile archive off, patch again, and look
-for an update of this bundle.
+hooks into is what it expects, whether the app still reads a list the way the patch writes its
+rows, and whether the app keeps its setting for mature content where the patch can ask for it. A
+newer Reddit can differ. Patching then fails with a message that says what was found, instead of
+producing an app that shows errors or shows somebody what they are not to see. Switch Profile
+archive off, patch again, and look for an update of this bundle.
 
 ### State of testing
 
-The patch was written for Reddit 2026.40.0. It has been tried, on a computer, against that app's
-own code for reading Reddit's answers and applied to the real app together with the official
-patches. When it was first released it had not yet been run on a phone, and no request was made to
-Reddit while it was written. So these rest on reading the app's code, not on having seen them
-work:
+The patch was written for Reddit 2026.40.0, the newest version that the official Morphe patches
+(v2.5.0) list without calling it experimental. All of the following was done on a computer:
+
+- The pages the patch writes were read by that app's own code for reading Reddit's answers.
+- The real app was patched with it: alone, together with the official patches as Morphe selects
+  them, and together with every official patch for Reddit switched on. Every patch applied each
+  time. In the patched app the patch's calls are where they belong, and the official "Permanently
+  disable NSFW content" still has its say in the place where this patch asks the app.
+- The piece of the app's settings code that the patch changes was run as changed: as this patch
+  leaves it, and as it is when that official patch has changed it too (with a stand-in for the
+  official patch's own switch, which needs a phone).
+
+It has **not been run on a phone**, and **no request was made to Reddit** while it was written.
+So these rest on reading the app's code, not on having seen them work:
 
 - what Reddit's servers answer for a hidden profile;
-- whether Reddit answers the patch's questions about single posts and comments at all. If it does
-  not, the notes rest on the archive alone and say so (`..., per the archive`,
-  `[From the archive]`);
+- whether Reddit answers the patch's questions about single posts and comments at all, and what
+  it answers about a post it keeps from an account. If it does not answer about posts, the patch
+  says so in its message and adds little or nothing (see [What to expect](#what-to-expect)). That
+  is on purpose, and it is the first thing to think of if the patch seems to do nothing;
+- that the app can be asked for its setting for mature content on a phone the way it is in the
+  tests. Where it cannot, the patch takes mature content to be off;
 - that your own profile is recognised on a phone the way it is in the tests.
+
+The other versions of Reddit that the official patches list:
+
+| Reddit | What was tried | What came of it |
+|---|---|---|
+| 2026.49.0 | patched alone and together with the official patches; the patch's own checks of the app | Applies. The app asks its two questions by id in a newer form than the one the patch sends. |
+| 2026.37.0 | patched alone; the patch's own checks of the app | Applies. The same difference. |
+| 2026.24.0 | the same | Applies. The same difference, and this app does not itself ask the question `LiveCommentsByIds`. |
+| 2026.10.0 | the same | Applies. The same two differences. The app's code for reading a row with a picture is not recognised, so the patch does not guard that kind of row there. |
+| 2026.47.0, 2026.48.0 | nothing | The app files could not be had. |
+
+On every version the patch sends its questions by id in the form that 2026.40.0 uses. Reddit has
+to keep answering that form for 2026.40.0 itself to keep working. Whether it answers it to another
+version of the app was not tried.
 
 If something looks wrong, an [issue](https://github.com/variablenine/morphe-patches/issues) with
 what you saw helps.
