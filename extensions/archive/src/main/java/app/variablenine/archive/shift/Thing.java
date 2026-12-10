@@ -45,7 +45,12 @@ public final class Thing implements Merger.Archived {
      * post it is under, and only some records carry it: see {@link #over18Known}.
      */
     public final boolean over18;
-    /** Whether the record says anything about that mark. For a post it always does. */
+    /**
+     * Whether the record says anything about that mark. Of the records that were looked
+     * at while this was written, every post's did, and of the comments' only the newer
+     * ones, which carry the title of their post as well. Nothing relies on either: a
+     * record that does not say counts as one of a thing that may be mature.
+     */
     public final boolean over18Known;
     public final boolean spoiler;
     public final long comments;

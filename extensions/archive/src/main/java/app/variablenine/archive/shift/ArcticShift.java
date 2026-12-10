@@ -26,7 +26,9 @@ import app.variablenine.archive.merge.Cursor;
  * <p>Arctic Shift is a free service run by a volunteer. It is asked as little as
  * possible: one request per page that is shown, a second one only when something about
  * the posts that comments are under is missing, never in a loop, and not at all for a
- * while after it said it is busy.</p>
+ * while after it said it is busy. Whether the second one is made depends on what the
+ * archive's own records lack, and on nothing about the person who is looking: the
+ * archive is not to learn from its questions what somebody has switched on.</p>
  *
  * <p>The requests go out over the platform's own connection, never through the Reddit
  * app's network stack. That stack adds the signed-in person's Reddit token and device

@@ -6,18 +6,23 @@ import java.lang.reflect.Method;
 /**
  * Knows whether the app shows mature content to the person who is using it.
  *
- * <p>Reddit lists the mature posts of a profile only for somebody who has switched
- * mature content on, and for an account that is too young, or that the law keeps from
- * it, it never does. What this patch adds to such a list has to keep to that, or the
- * patch would be the way round it: round the person's own choice, round Reddit's rule
- * about age, and round any other patch that switches mature content off for good.</p>
+ * <p>What this patch adds to a list has to keep to that, or the patch would be the way
+ * round it: round the person's own choice, and round any other patch that switches
+ * mature content off for good.</p>
  *
- * <p>So the app is asked, the way its own screens ask before they show anything
- * mature: with one method of the object that keeps the settings of the account. The
- * patch finds that object's class and that method while patching, and has the object
- * report here when it is made. Because it is the app's own method that answers,
- * whatever changes its answer is followed without knowing about it: private browsing,
- * an account that may not see such things, another patch that makes the answer no.</p>
+ * <p>So the app is asked, with one method of the object that keeps the settings of the
+ * account. In the app this was written against, that method returns the account's own
+ * switch for mature content, and while somebody browses anonymously, the switch that
+ * the app stores for that. The patch finds the object's class and the method while
+ * patching, and has the object report here when it is made. Because it is the app's
+ * own method that answers, a patch that changes its answer is followed without
+ * knowing about it.</p>
+ *
+ * <p>It is the switch, and no more than that. Reddit also keeps mature content from
+ * people for other reasons: their age, an age they have not shown, the law of a
+ * country. Nothing that was read in the app says that this method knows of those.
+ * That is why Reddit itself is asked about every post before anything mature is
+ * added, and why nothing mature is added without its answer: see {@code Profile}.</p>
  *
  * <p>Where the app cannot be asked, the answer is no.</p>
  */

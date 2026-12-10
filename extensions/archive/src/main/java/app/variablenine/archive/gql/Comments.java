@@ -171,9 +171,9 @@ public final class Comments implements Feed {
     }
 
     @Override
-    public JSONObject lookupVariables(List<Thing> things) throws Exception {
+    public JSONObject lookupVariables(List<String> comments) throws Exception {
         JSONArray ids = new JSONArray();
-        for (Thing comment : things) ids.put("t1_" + comment.id);
+        for (String comment : comments) ids.put("t1_" + comment);
         return new JSONObject()
                 .put("ids", ids)
                 // The one switch the question cannot do without. The others only add to
@@ -192,21 +192,41 @@ public final class Comments implements Feed {
         return ListPage.byId(text, "commentsByIds", "t1_");
     }
 
+    /**
+     * Reddit's answer about a comment does not say whether the comment is kept from the
+     * person who asks. Its answer about the post the comment is under does.
+     */
     @Override
     public boolean withheld(Thing thing, Notes notes) {
-        return false;
+        return Fate.keptBack(notes.posts.get(thing.linkId));
+    }
+
+    @Override
+    public boolean answered(Thing thing, Notes notes) {
+        return Fate.understood(notes.postsAsked.contains(thing.linkId), notes.posts.get(thing.linkId));
     }
 
     /**
-     * A comment has no mark of its own. It counts by the post it is under. Reddit's
-     * answer about a comment does not say, so this is the archive's word: on the
-     * comment's own record where that carries the mark, otherwise on the record of the
-     * post. Without either, nobody said, and the answer is yes.
+     * A comment has no mark of its own. It counts by the post it is under: by what
+     * Reddit says about that post today, by the mark the archive stored with the
+     * comment, where it stored one, and by the archive's record of the post, where that
+     * was asked for. The three were looked at at different times, and a post is often
+     * marked some time after it was made.
      */
     @Override
-    public boolean mature(Thing thing, Notes notes) {
-        if (thing.over18Known) return thing.over18;
-        Boolean post = notes.mature.get(thing.linkId);
-        return post == null || post;
+    public Boolean mature(Thing thing, Notes notes) {
+        JSONObject now = notes.posts.get(thing.linkId);
+        Boolean record = notes.mature.get(thing.linkId);
+        if (thing.over18Known && thing.over18) return true;
+        if (Boolean.TRUE.equals(record)) return true;
+        // A post that Reddit returns is marked as Reddit says today. If Reddit returns it
+        // without a word about its mark, nobody said: the archive's word may be older.
+        if (Fate.returned(now)) {
+            Object mark = now.opt("isNsfw");
+            if (Boolean.TRUE.equals(mark)) return true;
+            return Boolean.FALSE.equals(mark) ? Boolean.FALSE : null;
+        }
+        // A post that Reddit does not return: the archive's word, if it has one.
+        return (thing.over18Known || record != null) ? Boolean.FALSE : null;
     }
 }

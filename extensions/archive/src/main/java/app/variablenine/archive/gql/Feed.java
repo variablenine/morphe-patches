@@ -52,8 +52,12 @@ public interface Feed {
     /** The id under which Reddit's server knows that operation's query text. */
     String lookupId();
 
-    /** Variables for that operation. */
-    JSONObject lookupVariables(List<Thing> things) throws Exception;
+    /**
+     * Variables for that operation.
+     *
+     * @param ids the things asked about, without t1_ or t3_
+     */
+    JSONObject lookupVariables(List<String> ids) throws Exception;
 
     /**
      * @param text Reddit's answer to the lookup
@@ -64,15 +68,28 @@ public interface Feed {
 
     /**
      * Whether Reddit keeps a thing from this person in particular, by law or because of
-     * their age. Such a thing is not shown from the archive either.
+     * their age. Such a thing is not shown from the archive either. For a comment it is
+     * the post it is under that Reddit says this about.
      */
     boolean withheld(Thing thing, Notes notes);
 
     /**
-     * Whether a thing is mature content, as far as anybody said: marked so when the
-     * archive saw it or on Reddit today, and for a comment, under a post that is. Where
-     * nothing says either way about a comment's post, the answer is yes: this is asked
-     * for a person who is not shown such content, and a guess must not show it.
+     * Whether Reddit, asked today about the post, gave an answer that is understood:
+     * the post itself, or that it is gone. For a comment, the post it is under. Only
+     * such an answer says whether Reddit keeps the post from this person, and how the
+     * post is marked today.
      */
-    boolean mature(Thing thing, Notes notes);
+    boolean answered(Thing thing, Notes notes);
+
+    /**
+     * Whether a thing is mature content: marked so when the archive saw it or on Reddit
+     * today, and for a comment, under a post that is. One word for it is enough,
+     * whoever says it and whatever the others say. That it is not takes a word too:
+     * Reddit's, for a post that Reddit returns today, since a post is often marked some
+     * time after it was made; the archive's, for a post that Reddit no longer returns.
+     *
+     * @return null if nobody said either way. Whoever asks for a person who is not to
+     * see such content has to take that for a yes: a guess must not show it.
+     */
+    Boolean mature(Thing thing, Notes notes);
 }

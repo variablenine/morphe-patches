@@ -427,9 +427,9 @@ public final class Posts implements Feed {
     }
 
     @Override
-    public JSONObject lookupVariables(List<Thing> things) throws Exception {
+    public JSONObject lookupVariables(List<String> posts) throws Exception {
         JSONArray ids = new JSONArray();
-        for (Thing post : things) ids.put("t3_" + post.id);
+        for (String post : posts) ids.put("t3_" + post);
         return new JSONObject()
                 .put("ids", ids)
                 // Tell apart: deleted by its author, kept from this person, removed.
@@ -480,13 +480,24 @@ public final class Posts implements Feed {
 
     @Override
     public boolean withheld(Thing thing, Notes notes) {
-        JSONObject now = notes.now.get(thing.id);
-        return now != null && "UnavailablePost".equals(now.opt("__typename"));
+        return Fate.keptBack(notes.now.get(thing.id));
     }
 
     @Override
-    public boolean mature(Thing thing, Notes notes) {
-        return marked(thing, notes.now.get(thing.id));
+    public boolean answered(Thing thing, Notes notes) {
+        return Fate.understood(notes.asked.contains(thing.id), notes.now.get(thing.id));
+    }
+
+    @Override
+    public Boolean mature(Thing thing, Notes notes) {
+        JSONObject now = notes.now.get(thing.id);
+        if (marked(thing, now)) return true;
+        // A post that Reddit returns is marked as Reddit says today, and the mark may be
+        // newer than the archive's record. If Reddit returns the post without a word
+        // about its mark, nobody said.
+        if (Fate.returned(now)) return Boolean.FALSE.equals(now.opt("isNsfw")) ? Boolean.FALSE : null;
+        // A post that Reddit does not return: the archive's word, if it has one.
+        return thing.over18Known ? Boolean.FALSE : null;
     }
 
     /** Marked as mature when the archive saw the post, or on Reddit today. */

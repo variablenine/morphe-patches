@@ -132,13 +132,15 @@ final class Profile {
     }
 
     /**
-     * Created with the first profile that is opened, not when the app starts. A page
-     * needs four threads at the most: one for the titles and three for the questions to
-     * Reddit. The app can load the two lists of a profile at the same time. Work for
-     * which no thread is free is not done, and the page is shown without it.
+     * Created with the first profile that is opened, not when the app starts. A page of
+     * comments needs seven threads at the most: one for the archive, three for the
+     * questions to Reddit about the comments, and three for the ones about the posts
+     * they are under. A page of posts needs four. The app can load the two lists of a
+     * profile at the same time. Work for which no thread is free is not done, and the
+     * page is put together without it.
      */
     private static final class Pool {
-        static final ExecutorService THREADS = new ThreadPoolExecutor(0, 8, 30, TimeUnit.SECONDS,
+        static final ExecutorService THREADS = new ThreadPoolExecutor(0, 12, 30, TimeUnit.SECONDS,
                 new SynchronousQueue<Runnable>(), new ThreadFactory() {
             @Override
             public Thread newThread(Runnable work) {
@@ -218,11 +220,12 @@ final class Profile {
      * A call of our own can be given up, and is, when the page can wait no longer.</p>
      */
     private static final class Question extends Asking<Map<String, JSONObject>> {
-        final List<Thing> things;
+        /** What is asked about, without t1_ or t3_. */
+        final List<String> ids;
         final okhttp3.Call call;
 
-        Question(List<Thing> things, okhttp3.Call call) {
-            this.things = things;
+        Question(List<String> ids, okhttp3.Call call) {
+            this.ids = ids;
             this.call = call;
         }
 
@@ -431,13 +434,28 @@ final class Profile {
         // The archive answered every time it was asked, and there is still nothing to show.
         boolean nothing = false;
         int keptBack = 0;
+        // Reddit did not say what it would have to say before the archive's rows can be shown: about all of them, about some.
+        boolean unanswered = false;
+        boolean someUnanswered = false;
         for (int round = 0; answer != null; round++) {
             result = Merger.merge(state, entries, hasNext, page.next, answer.things, answer.more);
             if (result == null) {
                 sorted = false;
                 break;
             }
-            keptBack += describe(plan, chain, result, notes);
+            Taken taken = describe(plan, chain, result, notes);
+            keptBack += taken.keptBack;
+            if (taken.unanswered > 0 && result.added == 0) {
+                // Nothing of the archive's is left for this page, and for want of an answer,
+                // not because of what it is. The page is put together as if the archive
+                // had not answered: its rows come up again with the next page, when Reddit
+                // may answer. Looking further down the archive now would only ask more of
+                // an archive whose rows cannot be shown.
+                unanswered = true;
+                result = null;
+                break;
+            }
+            if (taken.unanswered > 0) someUnanswered = true;
             // A page without rows that is not the last would have the app ask for the next
             // at once. What it would get is put together here and now instead.
             Cursor next = result.next;
@@ -455,14 +473,21 @@ final class Profile {
             answer = await(search(plan, state.before), System.nanoTime() + archiveNs, chain);
         }
 
-        // The archive had posts for this page, and every one of them is kept from this person.
-        boolean allKeptBack = keptBack > 0 && (result == null || result.added == 0);
-        if (allKeptBack) Notice.show("Profile archive: Reddit does not show some archived posts to your account.");
+        String what = feed.posts() ? "posts" : "comments";
+        // The archive had rows for this page, and every one of them is kept from this person.
+        boolean allKeptBack = !unanswered && keptBack > 0 && (result == null || result.added == 0);
+        if (allKeptBack) {
+            Notice.show("Profile archive: Reddit does not show some archived " + what + " to your account.");
+        } else if (someUnanswered && result != null) {
+            Notice.show("Profile archive: Reddit did not answer about some archived " + what
+                    + ". They are left out here.");
+        }
 
         if (result == null) {
             // An empty page that claims to have a next one is never made here: at the top
             // of a list the app would wait on it for good, further down it would ask on and on.
-            String why = nothing || !sorted || allKeptBack ? null : "Profile archive: no answer from Arctic Shift.";
+            String why = unanswered ? "Profile archive: Reddit did not answer about the archived " + what + "."
+                    : nothing || !sorted || allKeptBack ? null : "Profile archive: no answer from Arctic Shift.";
             // Nothing was promised yet: the list stays Reddit's own, from this page to its end.
             if (plan.first && (nothing || state == plan.state)) {
                 if (why != null) Notice.show(why + " This is Reddit's list only.");
@@ -485,70 +510,138 @@ final class Profile {
         return feed.write(page, result, notes);
     }
 
+    /** What {@link #describe} took out of a page. */
+    private static final class Taken {
+        /** Rows that Reddit keeps from this person. */
+        int keptBack;
+        /**
+         * Rows that were left out for one reason only: Reddit did not say anything about
+         * their posts. With an answer they might have been shown.
+         */
+        int unanswered;
+    }
+
     /**
      * Finds out what is to be known about the rows that come from the archive, and takes
-     * out the ones that Reddit keeps from this person, and the mature ones where the app
-     * shows this person no mature content.
+     * out the ones this person is not to be shown.
      *
-     * @return how many rows were taken out because Reddit keeps them from this person
+     * <p>Reddit keeps some things from some people: by law, because of their age, or
+     * because they have not shown their age. It says so when it is asked about a post,
+     * and about nothing else. And a person who has mature content switched off in the
+     * app is not shown any. So:</p>
+     * <ul>
+     * <li>what Reddit keeps from this person is never shown;</li>
+     * <li>what is mature, or may be for all anybody said, is shown only where the app
+     * shows mature content, and only if Reddit was asked about the post and answered:
+     * without that answer nobody knows whether this person may see it;</li>
+     * <li>where the app shows no mature content, nothing is shown without that answer.
+     * Only Reddit knows how a post is marked today, and marks are often set later than
+     * the archive looked.</li>
+     * </ul>
+     * <p>What is left out is left out without a word in its place: a line saying that
+     * something is missing would say that there is something to look for.</p>
      */
-    private static int describe(Plan plan, Interceptor.Chain chain, Merger.Result<String, Thing> result,
-                                Notes notes) throws Canceled {
+    private static Taken describe(Plan plan, Interceptor.Chain chain, Merger.Result<String, Thing> result,
+                                  Notes notes) throws Canceled {
+        Taken taken = new Taken();
         List<Thing> added = new ArrayList<>();
         for (Merger.Row<String, Thing> row : result.rows) {
             if (row.archived != null) added.add(row.archived);
         }
-        if (added.isEmpty()) return 0;
-        // Asked once for the page, and before anything is looked up: what is looked up depends on it.
-        boolean mature = Viewer.mature();
+        if (added.isEmpty()) return taken;
+        // Asked once for the page: the answer must not change between two of its rows.
+        boolean shown = Viewer.mature();
         try {
-            details(plan, chain, added, notes, mature);
+            details(plan, chain, added, notes);
         } catch (Canceled e) {
             throw e;
         } catch (Throwable t) {
             Log.w("details", t);
         }
-        int keptBack = 0;
+        Feed feed = plan.feed;
         for (java.util.Iterator<Merger.Row<String, Thing>> rows = result.rows.iterator(); rows.hasNext(); ) {
             Thing thing = rows.next().archived;
             if (thing == null) continue;
-            if (plan.feed.withheld(thing, notes)) {
+            if (feed.withheld(thing, notes)) {
                 rows.remove();
                 result.added--;
-                keptBack++;
-            } else if (!mature && plan.feed.mature(thing, notes)) {
-                // Left out without a word. A message would say that there is something to look for.
+                taken.keptBack++;
+                continue;
+            }
+            Boolean marked = feed.mature(thing, notes);
+            boolean mature = marked == null || marked;
+            boolean answered = feed.answered(thing, notes);
+            if (shown ? mature && !answered : mature || !answered) {
                 rows.remove();
                 result.added--;
+                // Whether an answer would have made a difference. It would not for somebody
+                // who is shown no mature content, about a thing that is known to be mature.
+                if (!answered && (shown || !Boolean.TRUE.equals(marked))) taken.unanswered++;
             }
         }
-        return keptBack;
+        return taken;
     }
 
     private static Merger.Result<String, Thing> ended() {
         return new Merger.Result<>();
     }
 
+    /** Reddit is asked about some things by their ids, with one of the app's own questions. */
+    private static final class Lookup {
+        /** Whose question it is. */
+        final Feed feed;
+        final Breaker breaker;
+        /** The things, without t1_ or t3_. */
+        final List<String> ids;
+        /** Where the answers go: what Reddit answered about, and what it returned. */
+        final Set<String> asked;
+        final Map<String, JSONObject> now;
+        final List<Question> questions = new ArrayList<>();
+
+        Lookup(Feed feed, List<String> ids, Set<String> asked, Map<String, JSONObject> now) {
+            this.feed = feed;
+            this.breaker = feed.posts() ? POST_LOOKUPS : COMMENT_LOOKUPS;
+            this.ids = ids;
+            this.asked = asked;
+            this.now = now;
+        }
+
+        void cancel() {
+            for (Question question : questions) question.cancel();
+        }
+    }
+
     /**
-     * What is known only by asking again: about the posts that comments are under, from
-     * the archive, and what Reddit says about the added things today.
-     *
-     * @param mature whether the app shows this person mature content. If it does not, it
-     *               has to be known of every comment whether its post is marked as mature.
+     * What is known only by asking again: what Reddit says today about the added things
+     * and, for comments, about the posts they are under; and what the archive has about
+     * those posts where it stored a comment without it.
      */
-    private static void details(Plan plan, Interceptor.Chain chain, List<Thing> added, Notes notes,
-                                boolean mature) throws Canceled {
+    private static void details(Plan plan, Interceptor.Chain chain, List<Thing> added, Notes notes)
+            throws Canceled {
         long deadline = System.nanoTime() + detailsNs;
         Feed feed = plan.feed;
 
-        Asking<Map<String, ArcticShift.About>> posts = null;
+        List<String> ids = new ArrayList<>();
+        for (Thing thing : added) ids.add(thing.id);
+        Lookup things = new Lookup(feed, ids, notes.asked, notes.now);
+
+        Lookup under = null;
+        Asking<Map<String, ArcticShift.About>> records = null;
         if (!feed.posts()) {
+            // Reddit says of a post, and of nothing else, whether it keeps it from this
+            // person and how it is marked today. So it is asked about the posts as well.
+            Set<String> posts = new LinkedHashSet<>();
+            // What the archive is asked for depends on its own records alone, and not on
+            // anything about the person who is looking: it is not to learn their settings.
             final Set<String> wanted = new LinkedHashSet<>();
             for (Thing comment : added) {
-                if (comment.linkTitle == null || (!mature && !comment.over18Known)) wanted.add(comment.linkId);
+                if (!Thing.isId(comment.linkId)) continue;
+                posts.add(comment.linkId);
+                if (comment.linkTitle == null || !comment.over18Known) wanted.add(comment.linkId);
             }
+            if (!posts.isEmpty()) under = new Lookup(POSTS, new ArrayList<>(posts), notes.postsAsked, notes.posts);
             if (!wanted.isEmpty()) {
-                posts = ask(new Work<Map<String, ArcticShift.About>>() {
+                records = ask(new Work<Map<String, ArcticShift.About>>() {
                     @Override
                     public Map<String, ArcticShift.About> run(ArcticShift.Call call) throws Exception {
                         return ArcticShift.posts(call, wanted);
@@ -558,8 +651,13 @@ final class Profile {
         }
 
         try {
-            lookup(plan, chain, added, notes, deadline);
-            Map<String, ArcticShift.About> found = await(posts, deadline, chain);
+            // All the questions of a page go out together: a page of a hundred things is
+            // three of them, and one after the other they would take three times as long.
+            send(plan, chain, things);
+            if (under != null) send(plan, chain, under);
+            take(things, deadline, chain);
+            if (under != null) take(under, deadline, chain);
+            Map<String, ArcticShift.About> found = await(records, deadline, chain);
             if (found != null) {
                 for (Map.Entry<String, ArcticShift.About> post : found.entrySet()) {
                     ArcticShift.About about = post.getValue();
@@ -568,49 +666,47 @@ final class Profile {
                 }
             }
         } finally {
-            cancel(posts);
+            cancel(records);
+            things.cancel();
+            if (under != null) under.cancel();
         }
     }
 
     /**
-     * Asks Reddit about things by their ids, with one of the app's own operations, sent
-     * the way the app sends it. All the questions of a page go out together: a page of a
-     * hundred things is three of them, and one after the other they would take three
-     * times as long. A failure here costs the labels their detail and nothing else.
+     * Sends the questions of a lookup, as many as it takes: each asks Reddit about some
+     * things by their ids, with one of the app's own operations, sent the way the app
+     * sends it.
      */
-    private static void lookup(Plan plan, Interceptor.Chain chain, List<Thing> things, Notes notes,
-                               long deadline) throws Canceled {
-        Breaker breaker = plan.feed.posts() ? POST_LOOKUPS : COMMENT_LOOKUPS;
-        List<Question> questions = new ArrayList<>();
-        try {
-            for (int from = 0; from < things.size(); from += LOOKUP_AT_ONCE) {
-                if (chain.call().isCanceled()) throw new Canceled();
-                if (!breaker.open()) break;
-                Question question = question(plan, chain,
-                        things.subList(from, Math.min(things.size(), from + LOOKUP_AT_ONCE)));
-                // Not asked, which is not Reddit's doing and is not counted against it.
-                if (question == null) break;
-                questions.add(question);
+    private static void send(Plan plan, Interceptor.Chain chain, Lookup lookup) throws Canceled {
+        List<String> ids = lookup.ids;
+        for (int from = 0; from < ids.size(); from += LOOKUP_AT_ONCE) {
+            if (chain.call().isCanceled()) throw new Canceled();
+            if (!lookup.breaker.open()) break;
+            Question question = question(plan, chain, lookup.feed,
+                    ids.subList(from, Math.min(ids.size(), from + LOOKUP_AT_ONCE)));
+            // Not asked, which is not Reddit's doing and is not counted against it.
+            if (question == null) break;
+            lookup.questions.add(question);
+        }
+    }
+
+    /** Waits for the answers to the questions of a lookup, and takes in the ones that come in time. */
+    private static void take(Lookup lookup, long deadline, Interceptor.Chain chain) throws Canceled {
+        for (Question question : lookup.questions) {
+            Map<String, JSONObject> now = await(question, deadline, chain);
+            if (now == null) {
+                // Turned down, failed, or not answered in time.
+                if (!Thread.currentThread().isInterrupted()) lookup.breaker.failed();
+                continue;
             }
-            for (Question question : questions) {
-                Map<String, JSONObject> now = await(question, deadline, chain);
-                if (now == null) {
-                    // Turned down, failed, or not answered in time.
-                    if (!Thread.currentThread().isInterrupted()) breaker.failed();
-                    continue;
-                }
-                breaker.worked();
-                note(question.things, now, notes);
-            }
-        } finally {
-            for (Question question : questions) question.cancel();
+            lookup.breaker.worked();
+            note(question.ids, now, lookup);
         }
     }
 
     /** Sends one question to Reddit. @return null if it cannot be sent now */
-    private static Question question(Plan plan, Interceptor.Chain chain, List<Thing> some) {
+    private static Question question(Plan plan, Interceptor.Chain chain, final Feed feed, List<String> some) {
         try {
-            final Feed feed = plan.feed;
             final Request request = plan.gql.other(feed.lookupOperation(), feed.lookupId(),
                     feed.lookupVariables(some));
             final Question question = new Question(some, chain.call().clone());
@@ -633,18 +729,18 @@ final class Profile {
      * things asked about and none of the later ones, it may have been cut short, and
      * nothing is concluded about the ones that are missing.
      */
-    private static void note(List<Thing> asked, Map<String, JSONObject> now, Notes notes) {
+    private static void note(List<String> asked, Map<String, JSONObject> now, Lookup lookup) {
         int lastFound = -1;
         int firstMissing = -1;
         for (int i = 0; i < asked.size(); i++) {
-            if (now.containsKey(asked.get(i).id)) lastFound = i;
+            if (now.containsKey(asked.get(i))) lastFound = i;
             else if (firstMissing < 0) firstMissing = i;
         }
         boolean cutShort = firstMissing >= 10 && lastFound < firstMissing;
-        for (Thing thing : asked) {
-            JSONObject answer = now.get(thing.id);
-            if (answer != null) notes.now.put(thing.id, answer);
-            if (answer != null || !cutShort) notes.asked.add(thing.id);
+        for (String id : asked) {
+            JSONObject answer = now.get(id);
+            if (answer != null) lookup.now.put(id, answer);
+            if (answer != null || !cutShort) lookup.asked.add(id);
         }
     }
 

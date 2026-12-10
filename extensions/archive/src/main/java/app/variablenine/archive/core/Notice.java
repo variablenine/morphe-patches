@@ -18,6 +18,13 @@ public final class Notice {
     private static volatile Context context;
     private static long lastShown;
 
+    /** Told every message that is to be shown, whether or not it then is. Tests listen here. */
+    interface Listener {
+        void said(String message);
+    }
+
+    static volatile Listener listener;
+
     private Notice() {
     }
 
@@ -29,6 +36,8 @@ public final class Notice {
 
     public static void show(final String message) {
         try {
+            Listener listening = listener;
+            if (listening != null) listening.said(message);
             final Context app = context;
             if (app == null) return;
             synchronized (Notice.class) {

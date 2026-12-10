@@ -48,6 +48,11 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
         return "http://127.0.0.1:" + server.getPort();
     }
 
+    /**
+     * A comment as the archive stores the older ones: without the title of the post it is
+     * under, and without that post's mark. The newer ones carry both, and a test that
+     * wants such a record adds them.
+     */
     JSONObject comment(String id, long created, String author, String body) throws Exception {
         JSONObject o = new JSONObject();
         o.put("id", id).put("created_utc", created).put("author", author).put("body", body);

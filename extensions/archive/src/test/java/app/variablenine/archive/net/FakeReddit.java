@@ -96,6 +96,12 @@ final class FakeReddit implements Interceptor {
      * for a thing Reddit does not return, instead of leaving it out)
      */
     volatile String lookups = "ok";
+    /**
+     * If set: {@link #lookups} and {@link #lookupDelayMs} are about the questions with
+     * this operation alone, LiveCommentsByIds or PostsByIds. The questions with the other
+     * are answered at once, as "ok".
+     */
+    volatile String lookupsOf;
     /** How long Reddit takes to answer a question by id. */
     volatile long lookupDelayMs;
     /** If set: only the question that asks about this id, with t1_ or t3_, takes that long. */
@@ -142,16 +148,19 @@ final class FakeReddit implements Interceptor {
                 boolean ofComments = operation.equals("LiveCommentsByIds");
                 String slow = slowFor;
                 boolean quick = slow != null && !variables.getJSONArray("ids").toString().contains('"' + slow + '"');
-                takeTime(chain, quick ? 0 : lookupDelayMs, true);
-                if (lookups.equals("down")) {
+                String only = lookupsOf;
+                boolean meant = only == null || only.equals(operation);
+                String how = meant ? lookups : "ok";
+                takeTime(chain, quick || !meant ? 0 : lookupDelayMs, true);
+                if (how.equals("down")) {
                     code = 500;
                     out = "upstream error";
-                } else if (lookups.equals("errors")) {
+                } else if (how.equals("errors")) {
                     out = "{\"errors\":[{\"message\":\"PersistedQueryNotFound\"}],\"data\":null}";
-                } else if (lookups.equals("no-list")) {
+                } else if (how.equals("no-list")) {
                     out = "{\"data\":{\"" + (ofComments ? "commentsByIds" : "postsInfoByIds") + "\":null}}";
                 } else {
-                    out = byIds(variables.getJSONArray("ids"), ofComments);
+                    out = byIds(variables.getJSONArray("ids"), ofComments, how);
                 }
             } else {
                 out = "{\"errors\":[{\"message\":\"unknown operation\"}],\"data\":null}";
@@ -307,7 +316,7 @@ final class FakeReddit implements Interceptor {
                 + "{\"__typename\":\"ActionCell\"}]}}";
     }
 
-    private String byIds(JSONArray ids, boolean ofComments) throws Exception {
+    private String byIds(JSONArray ids, boolean ofComments, String lookups) throws Exception {
         StringBuilder list = new StringBuilder();
         int most = lookups.equals("first10") ? 10 : Integer.MAX_VALUE;
         for (int i = 0; i < ids.length() && i < most; i++) {

@@ -222,6 +222,26 @@ public final class Fate {
         return "SubredditPost".equals(type) || "ProfilePost".equals(type);
     }
 
+    /**
+     * Whether Reddit, asked about a post, said something that is understood here: the
+     * post itself, or the shell it leaves in place of one that is deleted, or nothing at
+     * all in an answer that is complete.
+     *
+     * @param asked whether Reddit was asked about the post and answered the question
+     * @param now   what it returned for the post. Null: nothing.
+     */
+    static boolean understood(boolean asked, JSONObject now) {
+        if (!asked) return false;
+        if (now == null) return true;
+        String type = text(now, "__typename");
+        return returned(now) || (type != null && type.startsWith("Deleted"));
+    }
+
+    /** Whether Reddit's answer about a post says that it is kept from the person who asks. */
+    static boolean keptBack(JSONObject now) {
+        return now != null && "UnavailablePost".equals(text(now, "__typename"));
+    }
+
     private static Seen seen(Thing thing) {
         if (thing.deletedLater) {
             String type = thing.archiveRemovalType;
