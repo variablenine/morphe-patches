@@ -6,9 +6,9 @@ import org.json.JSONTokener;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 import app.variablenine.archive.merge.Cursor;
 import app.variablenine.archive.merge.Merger;
@@ -137,10 +137,22 @@ final class ListPage extends Page {
      * Reads the answer to a question about things by their ids: a list of objects, each
      * with its id, under one member of {@code data}.
      *
+     * <p>Not everything in such a list says which thing it is about. Nothing at all in
+     * the place of a thing is one case, and the shell of a post that was deleted from
+     * somebody's profile is another: the app's question asks for the id of a post kind
+     * by kind, and has no words for that kind. Both say that a thing is gone, which is
+     * what is concluded about a thing that is missing anyway. Anything else that cannot
+     * be placed is noted: see {@link LookupAnswer#unplaced}.</p>
+     *
+     * <p>An answer may also say something about the same thing twice. Where it says the
+     * same both times, that is taken. Where it does not, neither is: nothing is known
+     * about the thing then. Either way one of the two stands where something else was
+     * expected, and that is noted as well.</p>
+     *
      * @param prefix what the ids start with: t1_ or t3_
-     * @return by id without the prefix. Null if the answer is not an answer to the question.
+     * @return null if the answer is not an answer to the question
      */
-    static Map<String, JSONObject> byId(String text, String member, String prefix) throws Exception {
+    static LookupAnswer byId(String text, String member, String prefix) throws Exception {
         JSONObject root = new JSONObject(text);
         JSONArray errors = root.optJSONArray("errors");
         if (errors != null && errors.length() > 0) return null;
@@ -148,15 +160,44 @@ final class ListPage extends Page {
         // No list says nothing about any one of the things. An empty list says they are all gone.
         JSONArray list = data == null ? null : data.optJSONArray(member);
         if (list == null) return null;
-        Map<String, JSONObject> out = new HashMap<>();
+        LookupAnswer out = new LookupAnswer();
+        out.places = list.length();
+        // The things the answer says two different things about.
+        Set<String> contested = new HashSet<>();
         for (int i = 0; i < list.length(); i++) {
+            if (list.isNull(i)) continue;
             JSONObject thing = list.optJSONObject(i);
             Object id = thing == null ? null : thing.opt("id");
-            if (id instanceof String && ((String) id).startsWith(prefix)) {
-                out.put(((String) id).substring(prefix.length()), thing);
+            if (!(id instanceof String) || !((String) id).startsWith(prefix)) {
+                if (!isShell(thing)) out.unplaced = true;
+                continue;
+            }
+            String key = ((String) id).substring(prefix.length());
+            JSONObject first = out.byId.get(key);
+            if (first == null && !contested.contains(key)) {
+                out.byId.put(key, thing);
+                continue;
+            }
+            out.unplaced = true;
+            if (first != null && !same(first, thing)) {
+                out.byId.remove(key);
+                contested.add(key);
             }
         }
         return out;
+    }
+
+    /** Whether two things of an answer say the same, word for word. */
+    private static boolean same(JSONObject one, JSONObject other) {
+        String text = one.toString();
+        return text != null && text.equals(other.toString());
+    }
+
+    /** The shell of a thing that is gone, as it comes where the question did not ask for its id. */
+    private static boolean isShell(JSONObject thing) {
+        if (thing == null || !thing.isNull("id")) return false;
+        Object type = thing.opt("__typename");
+        return type instanceof String && ((String) type).startsWith("Deleted");
     }
 
     static boolean isText(String text, int[] range, String expected) {

@@ -24,6 +24,7 @@ import app.variablenine.archive.core.Own;
 import app.variablenine.archive.core.Viewer;
 import app.variablenine.archive.gql.Comments;
 import app.variablenine.archive.gql.Feed;
+import app.variablenine.archive.gql.LookupAnswer;
 import app.variablenine.archive.gql.Notes;
 import app.variablenine.archive.gql.Page;
 import app.variablenine.archive.gql.Posts;
@@ -219,7 +220,7 @@ final class Profile {
      * to give up the call that waits. Giving up the app's own call would lose the list.
      * A call of our own can be given up, and is, when the page can wait no longer.</p>
      */
-    private static final class Question extends Asking<Map<String, JSONObject>> {
+    private static final class Question extends Asking<LookupAnswer> {
         /** What is asked about, without t1_ or t3_. */
         final List<String> ids;
         final okhttp3.Call call;
@@ -234,9 +235,9 @@ final class Profile {
          * it arrives at {@link #load} with the app's request for the list. The thread
          * carries what is to be sent in its place, and that is how the two are told apart.
          *
-         * @return what Reddit says, by id. Null: Reddit did not answer the question.
+         * @return what Reddit says. Null: Reddit did not answer the question.
          */
-        Map<String, JSONObject> ask(Request request, Feed feed) throws Exception {
+        LookupAnswer ask(Request request, Feed feed) throws Exception {
             Worker worker = (Worker) Thread.currentThread();
             Response response = null;
             worker.sending = request;
@@ -698,7 +699,7 @@ final class Profile {
     /** Waits for the answers to the questions of a lookup, and takes in the ones that come in time. */
     private static void take(Lookup lookup, long deadline, Interceptor.Chain chain) throws Canceled {
         for (Question question : lookup.questions) {
-            Map<String, JSONObject> now = await(question, deadline, chain);
+            LookupAnswer now = await(question, deadline, chain);
             if (now == null) {
                 // Turned down, failed, or not answered in time.
                 if (!Thread.currentThread().isInterrupted()) lookup.breaker.failed();
@@ -715,9 +716,9 @@ final class Profile {
             final Request request = plan.gql.other(feed.lookupOperation(), feed.lookupId(),
                     feed.lookupVariables(some));
             final Question question = new Question(some, chain.call().clone());
-            question.future = Pool.THREADS.submit(new Callable<Map<String, JSONObject>>() {
+            question.future = Pool.THREADS.submit(new Callable<LookupAnswer>() {
                 @Override
-                public Map<String, JSONObject> call() throws Exception {
+                public LookupAnswer call() throws Exception {
                     return question.ask(request, feed);
                 }
             });
@@ -730,22 +731,30 @@ final class Profile {
 
     /**
      * Takes in Reddit's answer about some things. A thing that is missing from the answer
-     * counts as gone from Reddit, with one exception: if the answer holds the first
-     * things asked about and none of the later ones, it may have been cut short, and
-     * nothing is concluded about the ones that are missing.
+     * counts as gone from Reddit, with two exceptions. If the answer holds the first
+     * things asked about and none of the later ones, and has fewer places than things
+     * were asked about, it may have been cut short. And if it holds something that
+     * cannot be put next to one of the things asked about, that may stand for any of the
+     * missing ones: something of a kind that is not known and that does not say which
+     * thing it is about, a second word about the same thing, or a word about a thing
+     * that was not asked about. Either way nothing is concluded about the ones that are
+     * missing.
      */
-    private static void note(List<String> asked, Map<String, JSONObject> now, Lookup lookup) {
+    private static void note(List<String> asked, LookupAnswer answer, Lookup lookup) {
+        Map<String, JSONObject> now = answer.byId;
         int lastFound = -1;
         int firstMissing = -1;
         for (int i = 0; i < asked.size(); i++) {
             if (now.containsKey(asked.get(i))) lastFound = i;
             else if (firstMissing < 0) firstMissing = i;
         }
-        boolean cutShort = firstMissing >= 10 && lastFound < firstMissing;
+        boolean cutShort = firstMissing >= 10 && lastFound < firstMissing && answer.places < asked.size();
+        boolean unplaced = answer.unplaced || !asked.containsAll(now.keySet());
+        boolean open = cutShort || unplaced;
         for (String id : asked) {
-            JSONObject answer = now.get(id);
-            if (answer != null) lookup.now.put(id, answer);
-            if (answer != null || !cutShort) lookup.asked.add(id);
+            JSONObject said = now.get(id);
+            if (said != null) lookup.now.put(id, said);
+            if (said != null || !open) lookup.asked.add(id);
         }
     }
 

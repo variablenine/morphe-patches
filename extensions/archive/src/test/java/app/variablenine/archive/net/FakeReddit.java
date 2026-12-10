@@ -319,8 +319,14 @@ final class FakeReddit implements Interceptor {
     private String byIds(JSONObject variables, boolean ofComments, String lookups) throws Exception {
         JSONArray ids = variables.getJSONArray("ids");
         // The community of a post is named only where the question asks for it, which it
-        // does unless it says otherwise. The shell of a deleted post always names it.
+        // does unless it says otherwise. The shell of a deleted post names it whenever the
+        // shell says anything at all: see below.
         boolean communities = variables.optBoolean("includeSubredditInPosts", true);
+        // What is said about a post that is deleted, or kept from the person who asks, is
+        // said only where the question asks for it. Otherwise all that comes back is the
+        // name of the kind, without the id of the post.
+        boolean shells = variables.optBoolean("includeDeletedPosts", false);
+        boolean reasons = variables.optBoolean("includeUnavailablePostReason", false);
         StringBuilder list = new StringBuilder();
         int most = lookups.equals("first10") ? 10 : Integer.MAX_VALUE;
         for (int i = 0; i < ids.length() && i < most; i++) {
@@ -331,6 +337,12 @@ final class FakeReddit implements Interceptor {
                 JSONObject without = new JSONObject(says);
                 without.remove("subreddit");
                 says = without.toString();
+            }
+            if (says != null && !ofComments) {
+                String bare = "{\"__typename\":\"DeletedSubredditPost\"";
+                if (!shells && says.startsWith(bare)) says = bare + "}";
+                bare = "{\"__typename\":\"UnavailablePost\"";
+                if (!reasons && says.startsWith(bare)) says = bare + "}";
             }
             if (says == null && lookups.equals("nulls")) says = "null";
             if (says == null) continue;
@@ -377,12 +389,18 @@ final class FakeReddit implements Interceptor {
      *              community for adults), adult-profile (up, not marked itself, on a
      *              profile for adults), markless (up, and the answer says nothing
      *              about its mark), deleted (the placeholder for a deleted post),
-     *              deleted-adult (that placeholder, in a community for adults), author,
-     *              moderator, automod, filters, takedown, odd (a word no app version
-     *              knows), unavailable (kept from this person), stranger (a kind of
-     *              answer no app version knows)
+     *              deleted-adult (that placeholder, in a community for adults),
+     *              deleted-profile (the placeholder for a post deleted from somebody's
+     *              profile, which comes without an id: the app's question has no words
+     *              for that kind), author, moderator, automod, filters, takedown, odd
+     *              (a word no app version knows), unavailable (kept from this person),
+     *              stranger (a kind of answer no app version knows, of a sort that the
+     *              question gets an id for), nameless (such a kind of another sort:
+     *              all that comes back is its name)
      */
     static String post(String full, String state) {
+        if (state.equals("deleted-profile")) return "{\"__typename\":\"DeletedProfilePost\"}";
+        if (state.equals("nameless")) return "{\"__typename\":\"SomethingElsePost\"}";
         if (state.equals("deleted") || state.equals("deleted-adult")) {
             return "{\"__typename\":\"DeletedSubredditPost\",\"id\":\"" + full + "\","
                     + community(state.equals("deleted-adult")) + "}";

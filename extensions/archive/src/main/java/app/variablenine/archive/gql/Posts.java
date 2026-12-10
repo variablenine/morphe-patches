@@ -7,7 +7,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 import app.variablenine.archive.core.Text;
@@ -282,8 +281,9 @@ public final class Posts implements Feed {
 
         // Of a post marked as mature or as a spoiler, the row shows the title and the
         // mark, no text and no picture. Reddit shows those or not by settings of the
-        // signed-in person that cannot be seen from here.
-        boolean plain = !mature && !spoiler;
+        // signed-in person that cannot be seen from here. A post of which nobody says
+        // that it is not mature is shown the same way, without the mark: it may be.
+        boolean plain = Boolean.FALSE.equals(mature(post, now)) && !spoiler;
         String address = post.self ? null : address(post.url);
         if (address == null) {
             String body = !plain ? "" : today != null ? today : Text.preview(post.selftext);
@@ -449,7 +449,7 @@ public final class Posts implements Feed {
     }
 
     @Override
-    public Map<String, JSONObject> readLookup(String text) throws Exception {
+    public LookupAnswer readLookup(String text) throws Exception {
         return ListPage.byId(text, "postsInfoByIds", "t3_");
     }
 
@@ -492,7 +492,14 @@ public final class Posts implements Feed {
 
     @Override
     public Boolean mature(Thing thing, Notes notes) {
-        JSONObject now = notes.now.get(thing.id);
+        return mature(thing, notes.now.get(thing.id));
+    }
+
+    /**
+     * @param now what Reddit returned for the post. Null: nothing, or it was not asked.
+     * @return whether the post is mature. Null: nobody said.
+     */
+    private static Boolean mature(Thing thing, JSONObject now) {
         if (marked(thing, now)) return true;
         // A post that Reddit returns is marked as Reddit says today, and the mark may be
         // newer than the archive's record. If Reddit returns the post without a word

@@ -3,7 +3,6 @@ package app.variablenine.archive.gql;
 import org.json.JSONObject;
 
 import java.util.List;
-import java.util.Map;
 
 import app.variablenine.archive.merge.Merger;
 import app.variablenine.archive.shift.Thing;
@@ -61,10 +60,9 @@ public interface Feed {
 
     /**
      * @param text Reddit's answer to the lookup
-     * @return what Reddit returned, by id without t1_ or t3_. A thing Reddit did not
-     * return is left out. Null if the answer is not an answer to the question.
+     * @return what Reddit returned. Null if the answer is not an answer to the question.
      */
-    Map<String, JSONObject> readLookup(String text) throws Exception;
+    LookupAnswer readLookup(String text) throws Exception;
 
     /**
      * Whether Reddit keeps a thing from this person in particular, by law or because of

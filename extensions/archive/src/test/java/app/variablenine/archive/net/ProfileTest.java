@@ -538,6 +538,126 @@ public class ProfileTest {
     }
 
     @Test
+    public void whenTheAnswerIsMissingOnlyFurtherDownTheArchiveTheListEndsThereAndThatIsSaid() throws Exception {
+        NoticeTesting.listen();
+        app.settings.over18 = false;
+        app.reddit.shape = "null";
+        // 150 comments under a post that is marked as mature, then 20 under one that is not.
+        for (int i = 0; i < 170; i++) {
+            if (i < 150) archivedInFull(i).put("over_18", true).put("link_id", "t3_adult");
+            else archivedInFull(i).put("link_id", "t3_plain");
+        }
+        // Reddit says nothing that is understood about either post.
+        post("adult", "stranger");
+        post("plain", "stranger");
+        assertTrue(app.scroll(USER).isEmpty());
+        // The archive's first answer holds nothing that any answer of Reddit's could put on
+        // the list, so the archive is asked on. Its second holds comments that only want
+        // Reddit's answer. There it stops, and says what is missing and what can be done.
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
+                + " Pull down to refresh and try again."), NoticeTesting.said());
+        assertEquals(2, searches());
+    }
+
+    @Test
+    public void anAnswerOfAKindThatIsNotKnownAndNamesNoPostLeavesThePostsItDoesNotNameOpen() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.settings.over18 = shown;
+            app.reddit.shape = "null";
+            // 0: under a post that Reddit returns. 1: under one that Reddit answers about with
+            // something no version of the app knows, of a sort that the question gets nothing
+            // but the name of. It may be a new way of saying no, and about any of the
+            // posts that the answer does not name.
+            archivedInFull(0).put("link_id", "t3_up");
+            archivedInFull(1).put("link_id", "t3_new");
+            // 2: under a post that nothing comes back for. 3: the same, and neither the
+            // record nor the archive says how that post was marked.
+            archivedInFull(2).put("link_id", "t3_gone");
+            archived(3).put("link_id", "t3_dark");
+            post("up", "up");
+            post("new", "nameless");
+            // Off: only what Reddit was heard about. On: also what is not mature on the archive's word.
+            assertEquals(shown ? range(0, 3) : range(0, 1), ids(app.scroll(USER)));
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived comments."
+                    + " They are left out here."), NoticeTesting.said());
+        }
+    }
+
+    @Test
+    public void anAnswerAboutAPostThatWasNotAskedAboutLeavesThePostsItDoesNotNameOpen() throws Exception {
+        // What Reddit returns where its word about one of the posts would be: a post that
+        // nobody asked about, or once more what it said about another of the posts.
+        for (String inPlace : new String[]{"elsewhere", "up"}) {
+            for (boolean shown : new boolean[]{false, true}) {
+                startOver();
+                NoticeTesting.listen();
+                app.settings.over18 = shown;
+                app.reddit.shape = "null";
+                archivedInFull(0).put("link_id", "t3_up");
+                archivedInFull(1).put("link_id", "t3_moved");
+                // 2: under a post that nothing comes back for. 3: the same, and neither the
+                // record nor the archive says how that post was marked.
+                archivedInFull(2).put("link_id", "t3_gone");
+                archived(3).put("link_id", "t3_dark");
+                post("up", "up");
+                app.reddit.byId.put("t3_moved", FakeReddit.post("t3_" + inPlace, "up"));
+                String where = inPlace + (shown ? ", shown" : ", not shown");
+                // Off: only what Reddit was heard about. On: also what is not mature on the archive's word.
+                assertEquals(where, shown ? range(0, 3) : range(0, 1), ids(app.scroll(USER)));
+                assertEquals(where, Arrays.asList("Profile archive: no answer from Reddit about some archived"
+                        + " comments. They are left out here."), NoticeTesting.said());
+            }
+        }
+    }
+
+    @Test
+    public void anAnswerAboutACommentThatWasNotAskedAboutLeavesTheCommentsItDoesNotNameOpen() throws Exception {
+        app.reddit.shape = "null";
+        thePostIsInTheArchive();
+        for (int i = 0; i < 4; i++) archivedInFull(i);
+        post("post1", "up");
+        now(0, "up");
+        now(1, "moderator");
+        // Where its word about comment 2 would be, Reddit returns a comment that nobody
+        // asked about. Whether 2 and 3 are still there is not known then.
+        app.reddit.byId.put("t1_c2", FakeReddit.comment("t1_elsewhere", "up"));
+        List<MiniApp.Row> rows = app.scroll(USER);
+        assertEquals(range(0, 4), ids(rows));
+        assertEquals("[Removed by moderators] archived 1", rows.get(1).preview);
+        assertEquals("[From the archive] archived 2", rows.get(2).preview);
+        assertEquals("[From the archive] archived 3", rows.get(3).preview);
+
+        // Without that comment in the answer they count as gone from Reddit.
+        startOver();
+        app.reddit.shape = "null";
+        thePostIsInTheArchive();
+        for (int i = 0; i < 4; i++) archivedInFull(i);
+        post("post1", "up");
+        now(0, "up");
+        now(1, "moderator");
+        rows = app.scroll(USER);
+        assertEquals("[Removed or deleted] archived 2", rows.get(2).preview);
+        assertEquals("[Removed or deleted] archived 3", rows.get(3).preview);
+    }
+
+    @Test
+    public void theShellOfAPostDeletedFromAProfileLeavesNothingOpen() throws Exception {
+        NoticeTesting.listen();
+        app.settings.over18 = false;
+        app.reddit.shape = "null";
+        archivedInFull(0).put("link_id", "t3_up");
+        archivedInFull(1).put("link_id", "t3_shell");
+        archivedInFull(2).put("link_id", "t3_gone");
+        post("up", "up");
+        // A post that was deleted from somebody's profile: what comes back does not say which post it is about.
+        post("shell", "deleted-profile");
+        assertEquals(range(0, 3), ids(app.scroll(USER)));
+        assertEquals(Collections.emptyList(), NoticeTesting.said());
+    }
+
+    @Test
     public void whereSomeAreKeptBackAndThereIsNoAnswerAboutTheRestItIsTheMissingAnswerThatIsSaid() throws Exception {
         for (boolean shown : new boolean[]{false, true}) {
             startOver();

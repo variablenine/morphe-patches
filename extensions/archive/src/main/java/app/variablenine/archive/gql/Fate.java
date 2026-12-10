@@ -227,6 +227,12 @@ public final class Fate {
      * post itself, or the shell it leaves in place of one that is deleted, or nothing at
      * all in an answer that is complete.
      *
+     * <p>The shell of a post that was deleted from a community comes with the post's id.
+     * The one of a post that was deleted from somebody's profile comes without, the way
+     * the app asks: nothing in the question asks for it. So that one cannot be told from
+     * its neighbours and never gets here. Such a post counts as one that nothing was
+     * returned for.</p>
+     *
      * @param asked whether Reddit was asked about the post and answered the question
      * @param now   what it returned for the post. Null: nothing.
      */

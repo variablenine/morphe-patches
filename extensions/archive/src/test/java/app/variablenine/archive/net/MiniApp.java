@@ -288,7 +288,9 @@ final class MiniApp {
     /**
      * What the app does for the posts of a page: it asks for all of them by id, 35 at a
      * time. An answer with an empty place in it, or with a post that is kept from the
-     * signed-in person, is thrown away whole.
+     * signed-in person, is thrown away whole. Of the rest it takes up the posts
+     * themselves and passes over anything else, such as the shell of a deleted post:
+     * it does not ask what that shell is the shell of.
      */
     void learn(List<String> ids) throws Exception {
         for (int from = 0; from < ids.size(); from += 35) {
@@ -308,7 +310,13 @@ final class MiniApp {
                     thrownAway++;
                     continue;
                 }
-                for (int i = 0; i < list.length(); i++) known.add(list.getJSONObject(i).getString("id").substring(3));
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject post = list.getJSONObject(i);
+                    String kind = post.optString("__typename");
+                    boolean aPost = kind.equals("SubredditPost") || kind.equals("ProfilePost") || kind.equals("AdPost");
+                    if (!aPost) continue;
+                    known.add(post.getString("id").substring(3));
+                }
             }
         }
     }

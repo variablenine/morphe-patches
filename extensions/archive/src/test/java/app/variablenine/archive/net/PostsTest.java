@@ -671,7 +671,7 @@ public class PostsTest {
             startOver();
             app.reddit.shape = "banner";
             app.settings.over18 = shown;
-            for (int i = 0; i < 12; i++) archived(i);
+            for (int i = 0; i < 13; i++) archived(i);
             // 0: Reddit returns the post. 1: the shell of a deleted post. 2: nothing at all.
             now(0, "up");
             now(1, "deleted");
@@ -692,20 +692,184 @@ public class PostsTest {
             // 11: Reddit returns it and says nothing about its mark. The archive's word, that it
             // was not marked, may be the older one: nobody who can know has said no.
             now(11, "markless");
+            // 12: the shell of a post that was deleted from somebody's profile. It does not
+            // say which post it is about, and the post counts as one that nothing came back for.
+            now(12, "deleted-profile");
             // Off: what is not mature for all anybody said, and Reddit was heard about.
             // On: all but what Reddit keeps back. 3 is there on the archive's word that it is not mature.
             List<MiniApp.Row> rows = app.scrollPosts(USER);
-            assertEquals(shown ? Arrays.asList("p0", "p1", "p2", "p3", "p5", "p6", "p7", "p8", "p9", "p10", "p11")
-                    : Arrays.asList("p0", "p1", "p2", "p6"), ids(rows));
+            assertEquals(shown
+                    ? Arrays.asList("p0", "p1", "p2", "p3", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12")
+                    : Arrays.asList("p0", "p1", "p2", "p6", "p12"), ids(rows));
+            assertEquals(row(rows, "p2").title.replace("archived 2", "archived 12"), row(rows, "p12").title);
+            assertEquals("[Removed or deleted] archived 12", row(rows, "p12").title);
+            // What is not mature, on the word of somebody who can know, is shown with its text.
+            for (String id : shown ? new String[]{"p0", "p1", "p2", "p3", "p6", "p12"}
+                    : new String[]{"p0", "p1", "p2", "p6", "p12"}) {
+                assertNull(id, row(rows, id).cell("IndicatorsCell"));
+                assertEquals(id, "text of " + id, row(rows, id).cell("PreviewTextCell").getString("text"));
+            }
             if (!shown) continue;
-            // What counts as mature is shown as mature.
+            // What is mature is shown as mature: the title and the mark, and no text.
             for (String id : new String[]{"p5", "p8", "p9", "p10"}) {
                 assertEquals(id, "[\"NSFW\"]",
                         row(rows, id).cell("IndicatorsCell").getJSONArray("indicators").toString());
+                assertNull(id, row(rows, id).cell("PreviewTextCell"));
             }
-            for (String id : new String[]{"p0", "p1", "p2", "p3", "p6", "p7", "p11"}) {
+            // What may be mature, since nobody said that it is not, is shown the same way
+            // without the mark: nobody said that it is, either.
+            for (String id : new String[]{"p7", "p11"}) {
                 assertNull(id, row(rows, id).cell("IndicatorsCell"));
+                assertNull(id, row(rows, id).cell("PreviewTextCell"));
+                assertEquals(id, Arrays.asList("MetadataCell", "TitleCell", "ActionCell"), kinds(row(rows, id)));
             }
+        }
+    }
+
+    @Test
+    public void anAnswerOfAKindThatIsNotKnownAndNamesNoPostLeavesThePostsItDoesNotNameOpen() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.reddit.shape = "banner";
+            app.settings.over18 = shown;
+            for (int i = 0; i < 5; i++) archived(i);
+            // 0: Reddit returns the post. 1: the shell of a deleted post, with the post's id.
+            now(0, "up");
+            now(1, "deleted");
+            // 2: something no version of the app knows, of a sort that the question gets
+            // nothing but the name of. It may be a new way of saying no, and about any of
+            // the posts that are not named in the answer: 2, 3 or 4.
+            now(2, "nameless");
+            // 3: nothing at all. 4: nothing either, and the archive's record does not say how it was marked.
+            archive.posts.get(4).remove("over_18");
+            List<MiniApp.Row> rows = app.scrollPosts(USER);
+            // Off: only what Reddit was heard about. On: also what is not mature on the archive's word.
+            assertEquals(shown ? range(0, 4) : range(0, 2), ids(rows));
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived posts."
+                    + " They are left out here."), NoticeTesting.said());
+            if (!shown) continue;
+            // And what is said of the ones that are shown on the archive's word is the archive's word.
+            assertEquals("[Deleted by author] archived 1", row(rows, "p1").title);
+            assertEquals("[From the archive] archived 2", row(rows, "p2").title);
+            assertEquals("[From the archive] archived 3", row(rows, "p3").title);
+        }
+    }
+
+    @Test
+    public void anAnswerAboutAPostThatWasNotAskedAboutLeavesThePostsItDoesNotNameOpen() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.reddit.shape = "banner";
+            app.settings.over18 = shown;
+            for (int i = 0; i < 5; i++) archived(i);
+            now(0, "up");
+            now(1, "deleted");
+            // Where its word about post 2 would be, Reddit returns a post that nobody asked
+            // about. That may be what it has to say about 2, 3 or 4 under another name.
+            app.reddit.byId.put("t3_p2", FakeReddit.post("t3_elsewhere", "up"));
+            // 3: nothing at all. 4: nothing either, and the archive's record does not say how it was marked.
+            archive.posts.get(4).remove("over_18");
+            List<MiniApp.Row> rows = app.scrollPosts(USER);
+            // Off: only what Reddit was heard about. On: also what is not mature on the archive's word.
+            assertEquals(shown ? range(0, 4) : range(0, 2), ids(rows));
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived posts."
+                    + " They are left out here."), NoticeTesting.said());
+            if (!shown) continue;
+            // What was said about the other post is not taken for a word about one of these.
+            assertEquals("[From the archive] archived 2", row(rows, "p2").title);
+            assertEquals("[From the archive] archived 3", row(rows, "p3").title);
+        }
+    }
+
+    @Test
+    public void anAnswerThatSaysTheSameAboutAPostTwiceLeavesThePostsItDoesNotNameOpen() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.reddit.shape = "banner";
+            app.settings.over18 = shown;
+            for (int i = 0; i < 5; i++) archived(i);
+            now(0, "up");
+            now(1, "deleted");
+            // Where its word about post 2 would be, Reddit says once more what it said about
+            // post 1. One of the two may stand for 2, 3 or 4.
+            app.reddit.byId.put("t3_p2", FakeReddit.post("t3_p1", "deleted"));
+            archive.posts.get(4).remove("over_18");
+            List<MiniApp.Row> rows = app.scrollPosts(USER);
+            // What was said twice, and the same both times, is taken.
+            assertEquals(shown ? range(0, 4) : range(0, 2), ids(rows));
+            assertEquals("[Deleted by author] archived 1", row(rows, "p1").title);
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived posts."
+                    + " They are left out here."), NoticeTesting.said());
+            if (!shown) continue;
+            assertEquals("[From the archive] archived 2", row(rows, "p2").title);
+            assertEquals("[From the archive] archived 3", row(rows, "p3").title);
+        }
+    }
+
+    @Test
+    public void whereRedditSaysTwoDifferentThingsAboutAPostNothingIsKnownAboutIt() throws Exception {
+        // What Reddit says second about post 1, where its word about post 2 would be.
+        for (String second : new String[]{"mature", "unavailable", "deleted"}) {
+            for (boolean shown : new boolean[]{false, true}) {
+                startOver();
+                NoticeTesting.listen();
+                app.reddit.shape = "banner";
+                app.settings.over18 = shown;
+                for (int i = 0; i < 4; i++) archived(i);
+                now(0, "up");
+                now(1, "up");
+                app.reddit.byId.put("t3_p2", FakeReddit.post("t3_p1", second));
+                archive.posts.get(3).remove("over_18");
+                List<MiniApp.Row> rows = app.scrollPosts(USER);
+                String where = second + (shown ? ", shown" : ", not shown");
+                // Post 1 is as good as not answered about, and so are the posts that are not named.
+                assertEquals(where, shown ? range(0, 3) : range(0, 1), ids(rows));
+                assertEquals(where, Arrays.asList("Profile archive: no answer from Reddit about some archived"
+                        + " posts. They are left out here."), NoticeTesting.said());
+                if (shown) assertEquals(where, "[From the archive] archived 1", row(rows, "p1").title);
+            }
+        }
+    }
+
+    @Test
+    public void theShellOfAPostDeletedFromAProfileLeavesNothingOpen() throws Exception {
+        NoticeTesting.listen();
+        app.reddit.shape = "banner";
+        app.settings.over18 = false;
+        for (int i = 0; i < 4; i++) archived(i);
+        now(0, "up");
+        // Two posts that were deleted from somebody's profile, and one that nothing comes back for.
+        now(1, "deleted-profile");
+        now(2, "deleted-profile");
+        List<MiniApp.Row> rows = app.scrollPosts(USER);
+        assertEquals(range(0, 4), ids(rows));
+        for (int i = 1; i < 4; i++) assertEquals("[Removed or deleted] archived " + i, rows.get(i).title);
+        assertEquals(Collections.emptyList(), NoticeTesting.said());
+    }
+
+    @Test
+    public void anAnswerWithAPlaceForEveryPostIsNotTakenForOneThatWasCutShort() throws Exception {
+        for (String gone : new String[]{"deleted-profile", "nulls"}) {
+            startOver();
+            NoticeTesting.listen();
+            app.reddit.shape = "banner";
+            app.settings.over18 = false;
+            // Reddit returns the first posts and none of the later ones, which is also what
+            // an answer looks like that was cut short. This one is all there: in the place
+            // of each of the later posts is a shell that names no post, or nothing.
+            for (int i = 0; i < 30; i++) {
+                archived(i);
+                if (i < 12) now(i, "up");
+                else if (!gone.equals("nulls")) now(i, gone);
+            }
+            if (gone.equals("nulls")) app.reddit.lookups = "nulls";
+            List<MiniApp.Row> rows = app.scrollPosts(USER);
+            assertEquals(gone, range(0, 30), ids(rows));
+            assertEquals(gone, "[Removed or deleted] archived 29", rows.get(29).title);
+            assertEquals(gone, Collections.emptyList(), NoticeTesting.said());
         }
     }
 
@@ -738,6 +902,27 @@ public class PostsTest {
                 assertEquals(3, archive.asked.size());
             }
         }
+    }
+
+    @Test
+    public void whenTheAnswerIsMissingOnlyFurtherDownTheArchiveTheListEndsThereAndThatIsSaid() throws Exception {
+        NoticeTesting.listen();
+        app.settings.over18 = false;
+        // 150 posts that the archive saw marked as mature, then 20 that it did not, and
+        // about those Reddit says nothing that is understood.
+        for (int i = 0; i < 170; i++) {
+            JSONObject post = archived(i);
+            if (i < 150) post.put("over_18", true);
+            else now(i, "stranger");
+        }
+        assertTrue(app.scrollPosts(USER).isEmpty());
+        // The archive's first answer holds nothing that any answer of Reddit's could put on
+        // the list, so the archive is asked on. Its second holds posts that only want
+        // Reddit's answer. There it stops, and says what is missing and what can be done.
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived posts."
+                + " Pull down to refresh and try again."), NoticeTesting.said());
+        assertEquals(2, archive.asked.size());
+        assertEquals(0, app.known.size());
     }
 
     @Test

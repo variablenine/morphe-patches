@@ -10,6 +10,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.Collections;
+
 import app.variablenine.archive.shift.ShiftTesting;
 import app.variablenine.archive.shift.Thing;
 
@@ -49,6 +51,11 @@ public class WhoIsShownWhatTest {
             + "\"authorInfo\":{\"__typename\":\"Redditor\",\"profile\":{\"isNsfw\":true}}}";
     private static final String DELETED_IN_AN_ADULT_COMMUNITY = "{\"__typename\":\"DeletedSubredditPost\","
             + "\"id\":\"t3_p1\",\"subreddit\":{\"__typename\":\"Subreddit\",\"isNsfw\":true}}";
+    /**
+     * The shell of a post that was deleted from somebody's profile, as it would come to
+     * a question that asks for its id. The app's question does not, so what really
+     * comes is the name of the kind alone, which never gets as far as this.
+     */
     private static final String DELETED_ON_A_PROFILE = "{\"__typename\":\"DeletedProfilePost\",\"id\":\"t3_p1\"}";
     private static final String KEPT_BACK = "{\"__typename\":\"UnavailablePost\",\"id\":\"t3_p1\","
             + "\"unavailableReason\":\"UNVERIFIED_AGE\"}";
@@ -148,6 +155,118 @@ public class WhoIsShownWhatTest {
             // Kept back is a no, which is asked about before anything else.
             assertFalse(feed.answered(row, asked(feed, KEPT_BACK)));
         }
+    }
+
+    @Test
+    public void whatAnAnswerHoldsWithoutSayingWhichPostItIsAboutIsWeighedToo() throws Exception {
+        String shell = "{\"__typename\":\"DeletedProfilePost\"}";
+        // Nothing in the place of a post, and the shell of a post that was deleted from
+        // somebody's profile: the app's question gets that one without an id. Both say
+        // that a post is gone, which is what a post that is missing counts as anyway.
+        LookupAnswer answer = POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[" + UP + ",null," + shell + "]}}");
+        assertEquals(Collections.singleton("p1"), answer.byId.keySet());
+        assertFalse(answer.unplaced);
+        // Each of them is a place in the answer all the same.
+        assertEquals(3, answer.places);
+        // The shell of a post that was deleted from a community comes the same way to
+        // a question that does not ask for more.
+        answer = POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[{\"__typename\":\"DeletedSubredditPost\"}]}}");
+        assertTrue(answer.byId.isEmpty());
+        assertFalse(answer.unplaced);
+        assertFalse(POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[]}}").unplaced);
+
+        // Anything else that does not say which post it is about may be about any of the
+        // posts that are missing, and may be a new way of saying no. A new kind of post
+        // comes like the first of these: by its name alone.
+        String[] strangers = {"{\"__typename\":\"SomethingElsePost\"}",
+                "{\"__typename\":\"SomethingElsePost\",\"id\":null}",
+                "{\"__typename\":\"UnavailablePost\"}",
+                "{\"__typename\":\"SubredditPost\",\"isNsfw\":false}",
+                "{}",
+                // An id that cannot be read as one of a post.
+                "{\"__typename\":\"DeletedProfilePost\",\"id\":7}",
+                "{\"__typename\":\"SubredditPost\",\"id\":\"t1_p2\",\"isNsfw\":false}",
+                "{\"__typename\":\"SubredditPost\",\"id\":\"p2\",\"isNsfw\":false}",
+                // Not an object at all.
+                "7", "\"t3_p2\"", "true", "[]", "[" + UP + "]"};
+        for (String stranger : strangers) {
+            for (String list : new String[]{UP + "," + stranger, stranger + "," + UP, stranger + ",null," + shell
+                    + "," + UP}) {
+                answer = POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[" + list + "]}}");
+                assertEquals(list, Collections.singleton("p1"), answer.byId.keySet());
+                assertTrue(list, answer.unplaced);
+            }
+        }
+
+        // The question about comments asks for the id of whatever comes back. What comes
+        // without one is weighed the same way.
+        String comment = "{\"__typename\":\"Comment\",\"id\":\"t1_c1\"}";
+        answer = COMMENTS.readLookup("{\"data\":{\"commentsByIds\":[" + comment
+                + ",null,{\"__typename\":\"DeletedComment\"}]}}");
+        assertEquals(Collections.singleton("c1"), answer.byId.keySet());
+        assertFalse(answer.unplaced);
+        answer = COMMENTS.readLookup("{\"data\":{\"commentsByIds\":[" + comment
+                + ",{\"__typename\":\"SomethingElse\"}]}}");
+        assertEquals(Collections.singleton("c1"), answer.byId.keySet());
+        assertTrue(answer.unplaced);
+
+        // And an answer that is no answer to the question stays none.
+        assertNull(POSTS.readLookup("{\"data\":{\"postsInfoByIds\":null}}"));
+        assertNull(POSTS.readLookup("{\"data\":null}"));
+        assertNull(POSTS.readLookup("{\"errors\":[{\"message\":\"no\"}],\"data\":{\"postsInfoByIds\":[" + UP + "]}}"));
+    }
+
+    @Test
+    public void twoWordsAboutOnePostAreTakenOnlyWhereTheyAgree() throws Exception {
+        String other = "{\"__typename\":\"SubredditPost\",\"id\":\"t3_p2\",\"isNsfw\":false}";
+        // The same said twice is taken. One of the two stands where something else was
+        // expected, though, and that is noted.
+        for (String twice : new String[]{UP, KEPT_BACK, DELETED, STRANGER}) {
+            for (String list : new String[]{twice + "," + twice, twice + "," + other + "," + twice,
+                    twice + "," + twice + "," + twice}) {
+                LookupAnswer answer = POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[" + list + "]}}");
+                assertEquals(list, new JSONObject(twice).getString("__typename"),
+                        answer.byId.get("p1").getString("__typename"));
+                assertTrue(list, answer.unplaced);
+                assertEquals(list, list.contains(other), answer.byId.containsKey("p2"));
+            }
+        }
+        // And every one of them is a place in the answer.
+        assertEquals(2, POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[" + UP + "," + UP + "]}}").places);
+
+        // Two different things about one post: neither is taken, in whatever order they
+        // come and whatever else is said after them. Nothing is known about that post.
+        String[][] pairs = {{UP, MARKED}, {UP, KEPT_BACK}, {UP, DELETED}, {UP, UNMARKED}, {UP, UP_ON_A_PROFILE},
+                {UP, STRANGER}, {MARKED, KEPT_BACK}, {DELETED, KEPT_BACK}};
+        for (String[] pair : pairs) {
+            for (int turn = 0; turn < 2; turn++) {
+                String one = pair[turn];
+                String two = pair[1 - turn];
+                for (String list : new String[]{one + "," + two, one + "," + other + "," + two,
+                        one + "," + two + "," + one, one + "," + two + "," + two, one + "," + one + "," + two}) {
+                    LookupAnswer answer = POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[" + list + "]}}");
+                    assertFalse(list, answer.byId.containsKey("p1"));
+                    assertTrue(list, answer.unplaced);
+                    // What it says about another post, once, stands.
+                    assertEquals(list, list.contains(other), answer.byId.containsKey("p2"));
+                }
+            }
+        }
+
+        // The same holds for what is said about a comment.
+        String comment = "{\"__typename\":\"Comment\",\"id\":\"t1_c1\",\"isRemoved\":false}";
+        String removed = "{\"__typename\":\"Comment\",\"id\":\"t1_c1\",\"isRemoved\":true}";
+        LookupAnswer answer = COMMENTS.readLookup("{\"data\":{\"commentsByIds\":[" + comment + "," + comment + "]}}");
+        assertEquals(Collections.singleton("c1"), answer.byId.keySet());
+        assertTrue(answer.unplaced);
+        answer = COMMENTS.readLookup("{\"data\":{\"commentsByIds\":[" + comment + "," + removed + "]}}");
+        assertTrue(answer.byId.isEmpty());
+        assertTrue(answer.unplaced);
+
+        // An answer that says one thing about each post has nothing of the kind in it.
+        answer = POSTS.readLookup("{\"data\":{\"postsInfoByIds\":[" + UP + "," + other + "]}}");
+        assertEquals(2, answer.byId.size());
+        assertFalse(answer.unplaced);
     }
 
     @Test

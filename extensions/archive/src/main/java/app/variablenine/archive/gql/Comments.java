@@ -4,7 +4,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.List;
-import java.util.Map;
 
 import app.variablenine.archive.core.Text;
 import app.variablenine.archive.core.Times;
@@ -188,7 +187,7 @@ public final class Comments implements Feed {
     }
 
     @Override
-    public Map<String, JSONObject> readLookup(String text) throws Exception {
+    public LookupAnswer readLookup(String text) throws Exception {
         return ListPage.byId(text, "commentsByIds", "t1_");
     }
 
