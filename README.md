@@ -334,7 +334,7 @@ bundle and publishes a fix by itself if one is needed. How that works is written
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v2.0.3](https://github.com/variablenine/morphe-patches/releases/tag/v2.0.3)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;2 patches total
+> **[v2.1.0](https://github.com/variablenine/morphe-patches/releases/tag/v2.1.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;3 patches total
 <details open>
 <summary>📦 YouTube&nbsp;&nbsp;•&nbsp;&nbsp;1 patch</summary>
 <br>
@@ -348,7 +348,7 @@ bundle and publishes a fix by itself if one is needed. How that works is written
 </details>
 
 <details open>
-<summary>📦 Reddit&nbsp;&nbsp;•&nbsp;&nbsp;1 patch</summary>
+<summary>📦 Reddit&nbsp;&nbsp;•&nbsp;&nbsp;2 patches</summary>
 <br>
 
 **Package name:** `com.reddit.frontpage`
@@ -356,6 +356,7 @@ bundle and publishes a fix by itself if one is needed. How that works is written
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
 | [Duet reminders](#duet-reminders) | Keeps reminders from Claude Duet in a small tab at the edge of the screen until you mark them done. Meant to be used together with the official Morphe patches. Needs notification access, which the app asks for the first time it is opened. Does not work with root mount installs. |  |
+| [Profile archive](#profile-archive) | Fills the Posts and Comments tabs of a profile from the Arctic Shift archive: what the person keeps off their profile is shown, and so are removed and deleted posts and comments, each marked with what happened to it as far as that can be known. Every profile you look at, except your own, is looked up at arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this patch: with every page of those tabs it is sent the profile's name, and it sees your network address. Not selected by default for that reason. |  |
 
 </details>
 
