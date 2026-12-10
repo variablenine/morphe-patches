@@ -5,7 +5,10 @@ import java.util.List;
 import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
 
-/** Called by the patched app. The one place where the app's code and ours meet. */
+/**
+ * Called by the patched app, where it builds a network client. One of the two places
+ * where the app's code calls ours. The other is {@link app.variablenine.archive.core.Viewer#keeper}.
+ */
 public final class ClientHook {
 
     private ClientHook() {

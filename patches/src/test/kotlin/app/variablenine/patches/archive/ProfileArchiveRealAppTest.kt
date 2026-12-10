@@ -12,6 +12,7 @@ import app.morphe.patcher.patch.resourceXml
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.util.MethodUtil
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
@@ -98,6 +99,10 @@ class ProfileArchiveRealAppTest {
             var missingNames = emptyList<String>()
             var ids = emptyMap<String, Boolean>()
             var took = 0L
+            var keeper: SettingsKeeper? = null
+            var silent = -1
+            // Of every constructor: the register the new object arrives in, and the code.
+            var made = emptyList<Pair<Int, List<String>>>()
             val reader = patch(name = "Read back", description = "Test only", default = true) {
                 execute {
                     val build = classDefBy(BUILDER).methods.single { it.name == "build" && it.parameterTypes.isEmpty() }
@@ -114,6 +119,14 @@ class ProfileArchiveRealAppTest {
                     val start = System.nanoTime()
                     check = checkRows()
                     took = (System.nanoTime() - start) / 1_000_000
+
+                    // Found again in the patched app, the way the patch found it. Nothing is left to change.
+                    val found = settingsKeeper()
+                    keeper = found
+                    silent = found.report()
+                    made = classDefBy(found.type).methods.filter { it.name == "<init>" }.map {
+                        it.implementation!!.registerCount - MethodUtil.getParameterRegisterCount(it) to code(it)
+                    }
 
                     fun inTheApp(text: String) = classDefByStrings(text).any { !it.type.startsWith(OURS) }
                     missingNames = NAMES.filterNot(::inTheApp)
@@ -134,11 +147,36 @@ class ProfileArchiveRealAppTest {
             assertTrue(extension, "extension classes merged into the app")
             assertEquals(listOf<String?>("com.reddit.frontpage.profilearchive"), authorities)
 
+            // The keeper of the account's settings: every constructor hands the object and the
+            // name of the method to the extension, as the last thing before it returns.
+            val found = keeper!!
+            println("Profile archive, mature content is asked of ${found.type}->${found.getter}()Z")
+            assertEquals(0, silent, "constructors of the keeper of settings that do not report")
+            assertTrue(made.isNotEmpty(), "the keeper of settings has no constructor")
+            val name = Regex("\\d+: CONST_STRING(_JUMBO)? v1 \"${Regex.escape(found.getter)}\"")
+            made.forEach { (itself, code) ->
+                val returns = code.indices.filter { code[it].endsWith(": RETURN_VOID") }
+                assertTrue(returns.isNotEmpty(), code.toString())
+                returns.forEach { i ->
+                    assertTrue(i >= 2 && code[i - 1].endsWith(" INVOKE_STATIC v0 v1 ${OURS}core/Viewer;->keeper"), code.toString())
+                    assertTrue(name.matches(code[i - 2]), code.toString())
+                    // What is handed over in v0 is the object: it arrived there, or was put there just before.
+                    if (itself != 0) {
+                        assertTrue(i >= 3 && code[i - 3].endsWith(": MOVE_OBJECT_FROM16 v0 v$itself"), code.toString())
+                    }
+                }
+                // And nothing else ever went into the register it arrived in.
+                println("  the object arrives in v$itself: " + code.takeLast(if (itself == 0) 4 else 5).joinToString(" | "))
+            }
+
             val rows = check!!
             println("Profile archive, row check on the real app (${took} ms):")
             rows.readings.forEach { reading ->
                 println("  ${reading.kind.name} by ${reading.kind.foundBy}: ${reading.readers} reader(s)")
             }
+            // Said before anything is held against the app, so that one run shows all of it.
+            println("Profile archive, names the extension relies on that this app lacks: " + missingNames.ifEmpty { "none" })
+            println("Profile archive, whether this app knows the questions by id under the ids the extension sends: $ids")
             assertEquals(emptyList(), rows.problems)
             // If a kind is no longer found, the check has stopped checking it. That is no
             // danger by itself, but the patch then guards less than it says.

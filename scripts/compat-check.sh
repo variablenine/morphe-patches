@@ -16,7 +16,9 @@
 #      rename. For Reddit the Profile archive patch is switched on as well: it is not
 #      selected by default, and it is the one patch here that depends on the app's code.
 #      With ANDROID_HOME set, it also reports which of our classes other patches
-#      rewrote, and checks that Reddit's network client still calls the Profile archive.
+#      rewrote, and checks the two places where the Profile archive changes Reddit's own
+#      code: its network client still calls the extension, and the object that keeps the
+#      account's settings still reports to it.
 #
 # Exit code 0 means compatible. Anything else prints what was found.
 # Build the bundle first:  ./gradlew :patches:buildAndroid
@@ -154,6 +156,8 @@ PY
         # The one line this bundle adds to the app's own code, after everyone else is done with it.
         python3 "$ROOT/scripts/dex-diff.py" --calls "$dexdump" "$out" 'Lokhttp3/OkHttpClient$Builder;' \
           'Lapp/variablenine/archive/net/ClientHook;.onClientBuild' "$label" || fail=1
+        # And the other one: the keeper of the account's settings reports where it is made.
+        python3 "$ROOT/scripts/dex-diff.py" --keeper "$dexdump" "$out" "$label" || fail=1
       fi
     fi
   fi

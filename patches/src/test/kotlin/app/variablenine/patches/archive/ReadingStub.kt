@@ -5,11 +5,17 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableExceptionHandler
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
+import com.android.tools.smali.dexlib2.immutable.ImmutableTryBlock
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11x
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21s
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21t
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
@@ -79,6 +85,138 @@ internal object ReadingStub {
             "iconShape", "iconPath", "color", "createdAt", "id",
         ) + alsoInsistsOn,
     )
+
+    /**
+     * A constructor of the app's keeper of settings, as the app's build may have left it.
+     *
+     * @param registers all of them: the ones to work with, then the object that is being
+     *                  made, then the parameters
+     */
+    class Made(
+        val parameters: List<String>,
+        val registers: Int,
+        val catches: Boolean,
+        val instructions: List<Instruction>,
+    ) {
+        companion object {
+            private fun superCall(register: Int): Instruction = ImmutableInstruction35c(
+                Opcode.INVOKE_DIRECT, 1, register, 0, 0, 0, 0,
+                ImmutableMethodReference("Ljava/lang/Object;", "<init>", emptyList(), "V"),
+            )
+
+            private val leave: Instruction get() = ImmutableInstruction10x(Opcode.RETURN_VOID)
+
+            /** As in Reddit 2026.40.0: no register besides the object (v0) and the parameters. */
+            fun plain(vararg parameters: String = arrayOf("Ljava/lang/Object;")) =
+                Made(parameters.toList(), 1 + parameters.size, false, listOf(superCall(0), leave))
+
+            /** Two registers to work with below the object (v2), and two ways out, one of them jumped to. */
+            fun twoWaysOut() = Made(
+                listOf("Ljava/lang/Object;"), 4, false,
+                // The call takes three code units and the jump two, so the second return is three units on.
+                listOf(superCall(2), ImmutableInstruction21t(Opcode.IF_EQZ, 3, 3), leave, leave),
+            )
+
+            /** One register to work with below the object (v1), and no parameters. */
+            fun oneToSpare() = Made(emptyList(), 2, false, listOf(superCall(1), leave))
+
+            /** Nothing but the object: no second register for the call. */
+            fun single() = Made(emptyList(), 1, false, listOf(superCall(0), leave))
+
+            /** Catches what the constructor above it throws. */
+            fun catching() = Made(listOf("Ljava/lang/Object;"), 2, true, listOf(superCall(0), leave))
+
+            /** Puts something else where the object was, once it no longer needs the object. */
+            fun reusingItsRegister() = Made(
+                listOf("Ljava/lang/Object;"), 2, false,
+                listOf(superCall(0), ImmutableInstruction11n(Opcode.CONST_4, 0, 0), leave),
+            )
+
+            /** The same with a number that takes two registers, the object's being the second. */
+            fun reusingItsRegisterForAWideNumber() = Made(
+                emptyList(), 2, false,
+                listOf(superCall(1), ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 0), leave),
+            )
+        }
+    }
+
+    /**
+     * The object that keeps the account's settings. What the patch knows it by is its
+     * method that says whether mature content is shown, here under the name [getter].
+     */
+    fun settings(
+        type: String = "Lstub/keeper;",
+        getter: String = "j",
+        vararg constructors: Made = arrayOf(Made.plain()),
+    ): ClassDef = classDef(
+        type,
+        *constructors.map { made ->
+            val catches = if (made.catches) {
+                // Around the call of the constructor above, caught where this one returns.
+                listOf(ImmutableTryBlock(0, 3, listOf(ImmutableExceptionHandler(null, 3))))
+            } else {
+                null
+            }
+            ImmutableMethod(
+                "",
+                "<init>",
+                made.parameters.map { ImmutableMethodParameter(it, null, null) },
+                "V",
+                AccessFlags.PUBLIC.value or AccessFlags.CONSTRUCTOR.value,
+                null,
+                null,
+                ImmutableMethodImplementation(made.registers, made.instructions, catches, null),
+            )
+        }.toTypedArray(),
+        saysWhetherMatureIsShown(getter),
+    )
+
+    /**
+     * Things that look like the keeper of settings in one respect and are not it. A
+     * patch that took one of them for it would ask the wrong question.
+     */
+    fun lookalikes(type: String = "Lstub/lookalikes;"): ClassDef = classDef(
+        type,
+        // Not asked of an object.
+        saysWhetherMatureIsShown("a", flags = PUBLIC_STATIC, registers = 1),
+        // Knows the name of the setting and never asks the account.
+        saysWhetherMatureIsShown("b", asksTheAccount = false),
+        // Asks the account and does not know the setting by its stored name.
+        saysWhetherMatureIsShown("c", knowsTheName = false),
+        // Takes something.
+        saysWhetherMatureIsShown("d", parameters = listOf("I"), registers = 3),
+    )
+
+    private fun saysWhetherMatureIsShown(
+        name: String,
+        flags: Int = AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
+        parameters: List<String> = emptyList(),
+        registers: Int = 2,
+        knowsTheName: Boolean = true,
+        asksTheAccount: Boolean = true,
+    ): ImmutableMethod {
+        val instructions = ArrayList<Instruction>()
+        if (knowsTheName) instructions += constString(0, "nsfw_over18_enabled")
+        instructions += ImmutableInstruction11n(Opcode.CONST_4, 0, 0)
+        if (asksTheAccount) {
+            instructions += ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 1, 0, 0, 0, 0, 0,
+                ImmutableMethodReference("Lcom/reddit/domain/model/AccountPreferences;", "getOver18", emptyList(), "Z"),
+            )
+            instructions += ImmutableInstruction11x(Opcode.MOVE_RESULT, 0)
+        }
+        instructions += ImmutableInstruction11x(Opcode.RETURN, 0)
+        return ImmutableMethod(
+            "",
+            name,
+            parameters.map { ImmutableMethodParameter(it, null, null) },
+            "Z",
+            flags,
+            null,
+            null,
+            ImmutableMethodImplementation(registers, instructions, null, null),
+        )
+    }
 
     private fun constString(register: Int, text: String): Instruction =
         ImmutableInstruction21c(Opcode.CONST_STRING, register, ImmutableStringReference(text))
