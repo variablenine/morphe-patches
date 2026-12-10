@@ -26,9 +26,11 @@ import app.variablenine.archive.merge.Cursor;
  * <p>Arctic Shift is a free service run by a volunteer. It is asked as little as
  * possible: one request per page that is shown, a second one only when something about
  * the posts that comments are under is missing, never in a loop, and not at all for a
- * while after it said it is busy. Whether the second one is made depends on what the
- * archive's own records lack, and on nothing about the person who is looking: the
- * archive is not to learn from its questions what somebody has switched on.</p>
+ * while after it said it is busy. Which posts the second one asks about depends on
+ * what the archive's own records lack, and on nothing about the person who is looking.
+ * How far down a list the archive is asked is another matter: where nothing it returned
+ * for a page can be shown to that person, it is asked for older things, a few times at
+ * the most.</p>
  *
  * <p>The requests go out over the platform's own connection, never through the Reddit
  * app's network stack. That stack adds the signed-in person's Reddit token and device
@@ -238,9 +240,7 @@ public final class ArcticShift {
             // Only what was asked about. An answer is not taken at its word about anything else.
             if (!(id instanceof String) || !ids.contains(id)) continue;
             Object title = o.opt("title");
-            Object mature = o.opt("over_18");
-            found.put((String) id, new About(title instanceof String ? (String) title : null,
-                    mature instanceof Boolean ? (Boolean) mature : null));
+            found.put((String) id, new About(title instanceof String ? (String) title : null, Thing.mark(o)));
         }
         out.putAll(found);
         synchronized (POSTS) {

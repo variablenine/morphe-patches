@@ -116,8 +116,9 @@ public final class Thing implements Merger.Archived {
         domain = text(o, "domain");
         permalink = text(o, "permalink");
         self = o.optBoolean("is_self", false);
-        over18 = o.optBoolean("over_18", false);
-        over18Known = o.opt("over_18") instanceof Boolean;
+        Boolean mark = mark(o);
+        over18 = Boolean.TRUE.equals(mark);
+        over18Known = mark != null;
         spoiler = o.optBoolean("spoiler", false);
         comments = number(o, "num_comments", 0);
         hint = text(o, "post_hint");
@@ -133,6 +134,24 @@ public final class Thing implements Merger.Archived {
         deletedInitially = meta != null && meta.optBoolean("was_initially_deleted", false);
         retrieved = Math.max(0, number(o, "retrieved_on", 0));
         lookedAgain = meta != null && number(meta, "retrieved_2nd_on", 0) > 0;
+    }
+
+    /**
+     * What a record says about the mark for mature content. A yes is taken in any form
+     * a record might put it in. A no is taken only as JSON's own false: anything else is
+     * no word at all, and no word is never read as a no.
+     *
+     * @return null if the record does not say
+     */
+    static Boolean mark(JSONObject o) {
+        Object said = o.opt("over_18");
+        if (said instanceof Boolean) return (Boolean) said;
+        if (said instanceof Number) return ((Number) said).doubleValue() != 0 ? Boolean.TRUE : null;
+        if (said instanceof String) {
+            String word = ((String) said).trim();
+            return word.equalsIgnoreCase("true") || word.equals("1") ? Boolean.TRUE : null;
+        }
+        return null;
     }
 
     /** @return null if the object lacks what every row needs: a usable id and a time */

@@ -160,7 +160,7 @@ final class FakeReddit implements Interceptor {
                 } else if (how.equals("no-list")) {
                     out = "{\"data\":{\"" + (ofComments ? "commentsByIds" : "postsInfoByIds") + "\":null}}";
                 } else {
-                    out = byIds(variables.getJSONArray("ids"), ofComments, how);
+                    out = byIds(variables, ofComments, how);
                 }
             } else {
                 out = "{\"errors\":[{\"message\":\"unknown operation\"}],\"data\":null}";
@@ -316,13 +316,22 @@ final class FakeReddit implements Interceptor {
                 + "{\"__typename\":\"ActionCell\"}]}}";
     }
 
-    private String byIds(JSONArray ids, boolean ofComments, String lookups) throws Exception {
+    private String byIds(JSONObject variables, boolean ofComments, String lookups) throws Exception {
+        JSONArray ids = variables.getJSONArray("ids");
+        // The community of a post is named only where the question asks for it, which it
+        // does unless it says otherwise. The shell of a deleted post always names it.
+        boolean communities = variables.optBoolean("includeSubredditInPosts", true);
         StringBuilder list = new StringBuilder();
         int most = lookups.equals("first10") ? 10 : Integer.MAX_VALUE;
         for (int i = 0; i < ids.length() && i < most; i++) {
             String full = ids.getString(i);
             String says = byId.get(full);
             if (says == null && listed(full, ofComments)) says = ofComments ? comment(full, "up") : post(full, "up");
+            if (says != null && !ofComments && !communities && says.startsWith("{\"__typename\":\"SubredditPost\"")) {
+                JSONObject without = new JSONObject(says);
+                without.remove("subreddit");
+                says = without.toString();
+            }
             if (says == null && lookups.equals("nulls")) says = "null";
             if (says == null) continue;
             if (list.length() > 0) list.append(',');
@@ -364,14 +373,28 @@ final class FakeReddit implements Interceptor {
      *
      * @param state up (without a title and a text, so that the archive's stay), edited
      *              (up, with the title and the text of today), mature and spoiler (up,
-     *              and marked so today), deleted (the placeholder for a deleted post),
-     *              author, moderator, automod, filters, takedown, odd (a word no app
-     *              version knows), unavailable (kept from this person), stranger (a kind
-     *              of answer no app version knows)
+     *              and marked so today), adult-community (up, not marked itself, in a
+     *              community for adults), adult-profile (up, not marked itself, on a
+     *              profile for adults), markless (up, and the answer says nothing
+     *              about its mark), deleted (the placeholder for a deleted post),
+     *              deleted-adult (that placeholder, in a community for adults), author,
+     *              moderator, automod, filters, takedown, odd (a word no app version
+     *              knows), unavailable (kept from this person), stranger (a kind of
+     *              answer no app version knows)
      */
     static String post(String full, String state) {
-        if (state.equals("deleted")) return "{\"__typename\":\"DeletedSubredditPost\",\"id\":\"" + full + "\"}";
+        if (state.equals("deleted") || state.equals("deleted-adult")) {
+            return "{\"__typename\":\"DeletedSubredditPost\",\"id\":\"" + full + "\","
+                    + community(state.equals("deleted-adult")) + "}";
+        }
         if (state.equals("stranger")) return "{\"__typename\":\"SomethingNewPost\",\"id\":\"" + full + "\"}";
+        if (state.equals("adult-profile")) {
+            // A post on somebody's profile. Reddit names the profile with it, and no community.
+            return "{\"__typename\":\"ProfilePost\",\"id\":\"" + full + "\",\"isNsfw\":false,\"isSpoiler\":false,"
+                    + "\"profile\":{\"__typename\":\"Profile\",\"id\":\"t5_someone\",\"name\":\"u_someone\","
+                    + "\"isNsfw\":true},\"content\":null,\"removedByCategory\":null,\"score\":41.0,"
+                    + "\"commentCount\":9.0,\"voteState\":\"DOWN\"}";
+        }
         if (state.equals("unavailable")) {
             return "{\"__typename\":\"UnavailablePost\",\"id\":\"" + full + "\",\"permalink\":\"/r/x/comments/y/\","
                     + "\"unavailableReason\":\"UNVERIFIED_AGE\"}";
@@ -380,14 +403,23 @@ final class FakeReddit implements Interceptor {
                 : state.equals("automod") ? "\"AUTOMOD_FILTERED\"" : state.equals("filters") ? "\"REDDIT\""
                 : state.equals("takedown") ? "\"COPYRIGHT_TAKEDOWN\"" : state.equals("odd") ? "\"SOMETHING_NEW\""
                 : "null";
-        boolean up = state.equals("up") || state.equals("mature") || state.equals("spoiler");
+        boolean up = state.equals("up") || state.equals("mature") || state.equals("spoiler")
+                || state.equals("adult-community") || state.equals("markless");
         // The names are the ones the app asks with: the title comes back as "postTitle".
         return "{\"__typename\":\"SubredditPost\",\"id\":\"" + full + "\","
+                + community(state.equals("adult-community")) + ","
                 + (up ? "" : "\"postTitle\":\"As Reddit has it\",")
-                + "\"isNsfw\":" + state.equals("mature") + ",\"isSpoiler\":" + state.equals("spoiler") + ","
+                + (state.equals("markless") ? "" : "\"isNsfw\":" + state.equals("mature") + ",")
+                + "\"isSpoiler\":" + state.equals("spoiler") + ","
                 + "\"content\":" + (state.equals("edited")
                 ? "{\"markdown\":\"now\",\"preview\":\"as it reads  today\\n\"}" : "null") + ","
                 + "\"removedByCategory\":" + by + ",\"score\":41.0,\"commentCount\":9.0,\"voteState\":\"DOWN\"}";
+    }
+
+    /** The community a post is in, as Reddit names it with the post: only what is looked at here. */
+    private static String community(boolean forAdults) {
+        return "\"subreddit\":{\"__typename\":\"Subreddit\",\"id\":\"t5_test\",\"name\":\"test\","
+                + "\"prefixedName\":\"r/test\",\"isQuarantined\":false,\"isNsfw\":" + forAdults + "}";
     }
 
     /** How often an operation was asked for. */

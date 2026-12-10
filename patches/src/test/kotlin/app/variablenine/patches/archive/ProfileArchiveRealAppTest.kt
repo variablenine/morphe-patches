@@ -42,7 +42,10 @@ private val NAMES = listOf(
     // The kinds of things, as Reddit names them.
     "CellGroup", "MetadataCell", "TitleCell", "IndicatorsCell", "PreviewTextCell", "ImageCell", "LinkCell",
     "ActionCell", "ProfilesNoContentBannerUnit", "PostPreviewComponent", "NativeCellColor", "SubredditPost",
-    "ProfilePost", "UnavailablePost",
+    "ProfilePost", "UnavailablePost", "DeletedSubredditPost",
+    // What decides who is shown what: the parts of the question about posts that are switched
+    // on, and what is read from its answer (docs/MAINTENANCE.md, "Who is shown what").
+    "includeDeletedPosts", "includeUnavailablePostReason", "includeSubredditInPosts", "isNsfw", "removedByCategory",
 )
 
 /**

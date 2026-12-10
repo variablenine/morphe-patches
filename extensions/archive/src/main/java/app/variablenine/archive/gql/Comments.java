@@ -208,24 +208,19 @@ public final class Comments implements Feed {
 
     /**
      * A comment has no mark of its own. It counts by the post it is under: by what
-     * Reddit says about that post today, by the mark the archive stored with the
-     * comment, where it stored one, and by the archive's record of the post, where that
-     * was asked for. The three were looked at at different times, and a post is often
-     * marked some time after it was made.
+     * Reddit says today about that post and about the community or the profile it is
+     * in, by the mark the archive stored with the comment, where it stored one, and by
+     * the archive's record of the post, where that was asked for. They were looked at
+     * at different times, and a post is often marked some time after it was made.
      */
     @Override
     public Boolean mature(Thing thing, Notes notes) {
         JSONObject now = notes.posts.get(thing.linkId);
         Boolean record = notes.mature.get(thing.linkId);
-        if (thing.over18Known && thing.over18) return true;
-        if (Boolean.TRUE.equals(record)) return true;
+        if (thing.over18 || Boolean.TRUE.equals(record) || Fate.saysMature(now)) return true;
         // A post that Reddit returns is marked as Reddit says today. If Reddit returns it
         // without a word about its mark, nobody said: the archive's word may be older.
-        if (Fate.returned(now)) {
-            Object mark = now.opt("isNsfw");
-            if (Boolean.TRUE.equals(mark)) return true;
-            return Boolean.FALSE.equals(mark) ? Boolean.FALSE : null;
-        }
+        if (Fate.returned(now)) return Boolean.FALSE.equals(now.opt("isNsfw")) ? Boolean.FALSE : null;
         // A post that Reddit does not return: the archive's word, if it has one.
         return (thing.over18Known || record != null) ? Boolean.FALSE : null;
     }

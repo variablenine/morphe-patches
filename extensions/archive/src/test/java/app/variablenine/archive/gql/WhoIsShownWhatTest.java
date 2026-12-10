@@ -33,6 +33,22 @@ public class WhoIsShownWhatTest {
     /** Reddit returns the post and leaves the mark out. */
     private static final String UNMARKED = "{\"__typename\":\"SubredditPost\",\"id\":\"t3_p1\"}";
     private static final String DELETED = "{\"__typename\":\"DeletedSubredditPost\",\"id\":\"t3_p1\"}";
+    /** Not marked itself, in a community for adults. */
+    private static final String IN_AN_ADULT_COMMUNITY = "{\"__typename\":\"SubredditPost\",\"id\":\"t3_p1\","
+            + "\"isNsfw\":false,\"subreddit\":{\"__typename\":\"Subreddit\",\"isNsfw\":true}}";
+    private static final String IN_A_PLAIN_COMMUNITY = "{\"__typename\":\"SubredditPost\",\"id\":\"t3_p1\","
+            + "\"isNsfw\":false,\"subreddit\":{\"__typename\":\"Subreddit\",\"isNsfw\":false}}";
+    /** A post on somebody's profile, not marked itself, and the profile is one for adults. */
+    private static final String ON_AN_ADULT_PROFILE = "{\"__typename\":\"ProfilePost\",\"id\":\"t3_p1\","
+            + "\"isNsfw\":false,\"profile\":{\"__typename\":\"Profile\",\"isNsfw\":true}}";
+    private static final String ON_A_PLAIN_PROFILE = "{\"__typename\":\"ProfilePost\",\"id\":\"t3_p1\","
+            + "\"isNsfw\":false,\"profile\":{\"__typename\":\"Profile\",\"isNsfw\":false}}";
+    /** Whose profile the author's is says nothing about a post in a community. */
+    private static final String BY_SOMEBODY_WITH_AN_ADULT_PROFILE = "{\"__typename\":\"SubredditPost\","
+            + "\"id\":\"t3_p1\",\"isNsfw\":false,\"subreddit\":{\"__typename\":\"Subreddit\",\"isNsfw\":false},"
+            + "\"authorInfo\":{\"__typename\":\"Redditor\",\"profile\":{\"isNsfw\":true}}}";
+    private static final String DELETED_IN_AN_ADULT_COMMUNITY = "{\"__typename\":\"DeletedSubredditPost\","
+            + "\"id\":\"t3_p1\",\"subreddit\":{\"__typename\":\"Subreddit\",\"isNsfw\":true}}";
     private static final String DELETED_ON_A_PROFILE = "{\"__typename\":\"DeletedProfilePost\",\"id\":\"t3_p1\"}";
     private static final String KEPT_BACK = "{\"__typename\":\"UnavailablePost\",\"id\":\"t3_p1\","
             + "\"unavailableReason\":\"UNVERIFIED_AGE\"}";
@@ -144,6 +160,15 @@ public class WhoIsShownWhatTest {
             // Reddit says so today.
             assertEquals(Boolean.TRUE, feed.mature(row(feed, false), asked(feed, MARKED)));
             assertEquals(Boolean.TRUE, feed.mature(row(feed, null), asked(feed, MARKED)));
+            // Reddit says that the community is one for adults: with the post, or with what is left of it.
+            assertEquals(Boolean.TRUE, feed.mature(row(feed, false), asked(feed, IN_AN_ADULT_COMMUNITY)));
+            assertEquals(Boolean.TRUE, feed.mature(row(feed, null), asked(feed, IN_AN_ADULT_COMMUNITY)));
+            assertEquals(Boolean.TRUE, feed.mature(row(feed, false), asked(feed, DELETED_IN_AN_ADULT_COMMUNITY)));
+            // Or that the profile the post is on is one for adults.
+            assertEquals(Boolean.TRUE, feed.mature(row(feed, false), asked(feed, ON_AN_ADULT_PROFILE)));
+            assertEquals(Boolean.TRUE, feed.mature(row(feed, null), asked(feed, ON_AN_ADULT_PROFILE)));
+            // A yes is taken from an answer of a kind that is not known, too.
+            assertEquals(Boolean.TRUE, feed.mature(row(feed, false), asked(feed, STRANGER.replace("false", "true"))));
         }
         // For a comment there is the archive's record of the post as well.
         Notes notes = asked(COMMENTS, UP);
@@ -163,6 +188,9 @@ public class WhoIsShownWhatTest {
             assertEquals(Boolean.FALSE, feed.mature(row(feed, null), asked(feed, UP)));
             assertEquals(Boolean.FALSE, feed.mature(row(feed, null), asked(feed, UP_ON_A_PROFILE)));
             assertEquals(Boolean.FALSE, feed.mature(row(feed, false), asked(feed, UP)));
+            assertEquals(Boolean.FALSE, feed.mature(row(feed, null), asked(feed, IN_A_PLAIN_COMMUNITY)));
+            assertEquals(Boolean.FALSE, feed.mature(row(feed, null), asked(feed, ON_A_PLAIN_PROFILE)));
+            assertEquals(Boolean.FALSE, feed.mature(row(feed, null), asked(feed, BY_SOMEBODY_WITH_AN_ADULT_PROFILE)));
             // Reddit returns the post and says nothing about its mark. The mark of today is
             // Reddit's to tell: the archive's word that there was none may be older.
             assertNull(feed.mature(row(feed, null), asked(feed, UNMARKED)));
@@ -175,10 +203,9 @@ public class WhoIsShownWhatTest {
             assertNull(feed.mature(row(feed, null), asked(feed, null)));
             assertNull(feed.mature(row(feed, null), asked(feed, DELETED)));
             assertNull(feed.mature(row(feed, null), asked(feed, KEPT_BACK)));
-            // What an answer of a kind that is not known says about the mark is not taken up.
+            // A no from an answer of a kind that is not known is not taken up.
             assertNull(feed.mature(row(feed, null), asked(feed, STRANGER)));
             assertNull(feed.mature(row(feed, null), asked(feed, NAMELESS)));
-            assertNull(feed.mature(row(feed, null), asked(feed, STRANGER.replace("false", "true"))));
         }
         // For a comment, the archive's record of the post can say so too.
         Notes notes = unasked();

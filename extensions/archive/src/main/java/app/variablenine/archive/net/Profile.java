@@ -434,7 +434,9 @@ final class Profile {
         // The archive answered every time it was asked, and there is still nothing to show.
         boolean nothing = false;
         int keptBack = 0;
-        // Reddit did not say what it would have to say before the archive's rows can be shown: about all of them, about some.
+        // There is no answer from Reddit of the kind it takes before the archive's rows can
+        // be shown: about all of them, about some. Reddit did not answer, or answered in a
+        // way that is not understood, or could not be asked.
         boolean unanswered = false;
         boolean someUnanswered = false;
         for (int round = 0; answer != null; round++) {
@@ -448,9 +450,11 @@ final class Profile {
             if (taken.unanswered > 0 && result.added == 0) {
                 // Nothing of the archive's is left for this page, and for want of an answer,
                 // not because of what it is. The page is put together as if the archive
-                // had not answered: its rows come up again with the next page, when Reddit
-                // may answer. Looking further down the archive now would only ask more of
-                // an archive whose rows cannot be shown.
+                // had not answered, and the person is told: on a first page the list stays
+                // Reddit's own, after the end of Reddit's list it ends here, and in between
+                // Reddit's rows go on without the archive's for this stretch. Looking
+                // further down the archive now would only ask more of an archive whose
+                // rows cannot be shown.
                 unanswered = true;
                 result = null;
                 break;
@@ -479,14 +483,14 @@ final class Profile {
         if (allKeptBack) {
             Notice.show("Profile archive: Reddit does not show some archived " + what + " to your account.");
         } else if (someUnanswered && result != null) {
-            Notice.show("Profile archive: Reddit did not answer about some archived " + what
+            Notice.show("Profile archive: no answer from Reddit about some archived " + what
                     + ". They are left out here.");
         }
 
         if (result == null) {
             // An empty page that claims to have a next one is never made here: at the top
             // of a list the app would wait on it for good, further down it would ask on and on.
-            String why = unanswered ? "Profile archive: Reddit did not answer about the archived " + what + "."
+            String why = unanswered ? "Profile archive: no answer from Reddit about the archived " + what + "."
                     : nothing || !sorted || allKeptBack ? null : "Profile archive: no answer from Arctic Shift.";
             // Nothing was promised yet: the list stays Reddit's own, from this page to its end.
             if (plan.first && (nothing || state == plan.state)) {
@@ -515,8 +519,8 @@ final class Profile {
         /** Rows that Reddit keeps from this person. */
         int keptBack;
         /**
-         * Rows that were left out for one reason only: Reddit did not say anything about
-         * their posts. With an answer they might have been shown.
+         * Rows that were left out for one reason only: there is no answer from Reddit
+         * about their posts that is understood. With one they might have been shown.
          */
         int unanswered;
     }
@@ -631,8 +635,9 @@ final class Profile {
             // Reddit says of a post, and of nothing else, whether it keeps it from this
             // person and how it is marked today. So it is asked about the posts as well.
             Set<String> posts = new LinkedHashSet<>();
-            // What the archive is asked for depends on its own records alone, and not on
-            // anything about the person who is looking: it is not to learn their settings.
+            // Which posts the archive is asked about depends on its own records alone, and
+            // not on anything about the person who is looking: this question is not to
+            // tell it what somebody has switched on.
             final Set<String> wanted = new LinkedHashSet<>();
             for (Thing comment : added) {
                 if (!Thing.isId(comment.linkId)) continue;

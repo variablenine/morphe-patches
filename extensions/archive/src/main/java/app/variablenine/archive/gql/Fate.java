@@ -237,6 +237,23 @@ public final class Fate {
         return returned(now) || (type != null && type.startsWith("Deleted"));
     }
 
+    /**
+     * Whether Reddit's answer about a post says that the post is marked as mature, or
+     * that the place it is in is one for adults: its community, or for a post on
+     * somebody's profile, that profile. Reddit names the community with a post it
+     * returns, where that is asked for, and with the shell of a deleted post, and the
+     * profile with a post that is on one.
+     */
+    static boolean saysMature(JSONObject now) {
+        if (now == null) return false;
+        if (Boolean.TRUE.equals(now.opt("isNsfw"))) return true;
+        return forAdults(now.optJSONObject("subreddit")) || forAdults(now.optJSONObject("profile"));
+    }
+
+    private static boolean forAdults(JSONObject place) {
+        return place != null && Boolean.TRUE.equals(place.opt("isNsfw"));
+    }
+
     /** Whether Reddit's answer about a post says that it is kept from the person who asks. */
     static boolean keptBack(JSONObject now) {
         return now != null && "UnavailablePost".equals(text(now, "__typename"));

@@ -119,6 +119,32 @@ public class ThingTest {
     }
 
     @Test
+    public void aYesAboutTheMarkIsTakenInAnyFormAndANoOnlyAsANo() throws Exception {
+        // What says yes, however it is written.
+        for (Object yes : new Object[]{true, "true", "True", " TRUE ", 1, 1.0, "1"}) {
+            Thing thing = Thing.post(post().put("over_18", yes));
+            assertTrue(String.valueOf(yes), thing.over18);
+            assertTrue(String.valueOf(yes), thing.over18Known);
+            assertEquals(String.valueOf(yes), Boolean.TRUE, Thing.mark(post().put("over_18", yes)));
+        }
+        // The one thing that says no.
+        Thing plain = Thing.post(post().put("over_18", false));
+        assertFalse(plain.over18);
+        assertTrue(plain.over18Known);
+        // Everything else says nothing, and nothing is never a no.
+        for (Object nothing : new Object[]{"false", "no", "", 0, 0.0, "0", JSONObject.NULL, new JSONObject(),
+                new JSONArray()}) {
+            Thing thing = Thing.post(post().put("over_18", nothing));
+            assertFalse(String.valueOf(nothing), thing.over18);
+            assertFalse(String.valueOf(nothing), thing.over18Known);
+            assertNull(String.valueOf(nothing), Thing.mark(post().put("over_18", nothing)));
+        }
+        Thing silent = Thing.post(post());
+        assertFalse(silent.over18);
+        assertFalse(silent.over18Known);
+    }
+
+    @Test
     public void onlyIdsTheAppAcceptsAreLetThrough() {
         assertTrue(Thing.isId("abc123"));
         assertTrue(Thing.isId("1"));

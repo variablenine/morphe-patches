@@ -378,7 +378,43 @@ public class ProfileTest {
             // 3: nobody says yes.
             archivedInFull(3).put("link_id", "t3_d");
             post("d", "up");
-            assertEquals(shown ? range(0, 4) : range(3, 4), ids(app.scroll(USER)));
+            // 4: nobody says that the post is marked, and Reddit says that its community is one for adults.
+            archivedInFull(4).put("link_id", "t3_e");
+            post("e", "adult-community");
+            // 5: the same of a post that is deleted: Reddit names the community with what is left of it.
+            archivedInFull(5).put("link_id", "t3_f");
+            post("f", "deleted-adult");
+            // 6: the comment's record says yes in words where a yes or no was expected. Reddit says no today.
+            archived(6).put("link_title", "A post").put("over_18", "true").put("link_id", "t3_g");
+            post("g", "up");
+            // 7: the archive's record of the post does.
+            archived(7).put("link_id", "t3_h");
+            archive.posts.add(new JSONObject().put("id", "h").put("title", "H").put("over_18", "true"));
+            post("h", "up");
+            // 8: nobody says yes, once more: the ones before it did not end the list.
+            archivedInFull(8).put("link_id", "t3_i");
+            post("i", "up");
+            // 9: the post is on somebody's profile, and Reddit says that the profile is one for adults.
+            archivedInFull(9).put("link_id", "t3_j");
+            post("j", "adult-profile");
+            assertEquals(shown ? range(0, 10) : Arrays.asList("c3", "c8"), ids(app.scroll(USER)));
+        }
+    }
+
+    @Test
+    public void aPostThatRedditReturnsWithoutAWordAboutItsMarkMayBeMatureForAllAnybodySaid() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.reddit.shape = "null";
+            app.settings.over18 = shown;
+            // The archive's records say that the post was not marked. Reddit returns the post
+            // today and says nothing about its mark: the archive's word may be the older one.
+            for (int i = 0; i < 3; i++) archivedInFull(i);
+            post("post1", "markless");
+            assertEquals(shown ? range(0, 3) : range(0, 0), ids(app.scroll(USER)));
+            // Reddit answered. Nothing is missing that trying again could bring.
+            assertEquals(Collections.emptyList(), NoticeTesting.said());
         }
     }
 
@@ -438,7 +474,7 @@ public class ProfileTest {
             for (int i = 0; i < 250; i++) archivedInFull(i);
             List<MiniApp.Row> rows = app.scroll(USER);
             assertEquals(mode, evens, ids(rows));
-            assertEquals(mode, Arrays.asList("Profile archive: Reddit did not answer about the archived comments."
+            assertEquals(mode, Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
                     + " This is Reddit's list only."), NoticeTesting.said());
             // The archive was asked once. Its rows cannot be shown now, so it is not asked for more of them.
             assertEquals(mode, 1, archive.asked.size());
@@ -447,6 +483,75 @@ public class ProfileTest {
             app.reddit.lookupDelayMs = 0;
             assertEquals(mode, app.reddit.intercept(new OneRequest(app.request("SubmittedComments",
                     app.commentsVariables(USER, null)))).body().string(), app.answers.get(0));
+        }
+    }
+
+    @Test
+    public void whatIsKnownToBeMatureIsLeftOutForWhatItIsWhereMatureContentIsOff() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.settings.over18 = shown;
+            // Reddit answers about the comments, and not about the posts they are under.
+            app.reddit.lookups = "errors";
+            app.reddit.lookupsOf = "PostsByIds";
+            List<String> evens = new ArrayList<>();
+            for (int i = 0; i < 30; i += 2) {
+                listed(i);
+                evens.add("c" + i);
+            }
+            // Every record says that its post is marked as mature.
+            for (int i = 0; i < 250; i++) archivedInFull(i).put("over_18", true);
+            assertEquals(evens, ids(app.scroll(USER)));
+            if (shown) {
+                // Where mature content is shown, it is the answer that is missing: Reddit might
+                // keep these from this person. That is said, and the archive is not asked on.
+                assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
+                        + " This is Reddit's list only."), NoticeTesting.said());
+                assertEquals(1, searches());
+            } else {
+                // Where it is off, no answer could have put them on the list. Nothing is said,
+                // and the archive is asked on, as for any run of things that are left out
+                // for what they are: there may be something else further down.
+                assertEquals(Collections.emptyList(), NoticeTesting.said());
+                assertEquals(3, searches());
+            }
+        }
+    }
+
+    @Test
+    public void belowARunOfMatureCommentsTheOthersAreFoundEvenWhileRedditDoesNotAnswerAboutTheirPosts()
+            throws Exception {
+        NoticeTesting.listen();
+        app.settings.over18 = false;
+        app.reddit.shape = "null";
+        // 150 comments under a post that is marked as mature, then 20 under one that Reddit returns.
+        for (int i = 0; i < 170; i++) {
+            if (i < 150) archivedInFull(i).put("over_18", true).put("link_id", "t3_adult");
+            else archivedInFull(i).put("link_id", "t3_plain");
+        }
+        // Reddit never answers about the first post, and it does about the second.
+        post("adult", "stranger");
+        post("plain", "up");
+        assertEquals(range(150, 170), ids(app.scroll(USER)));
+        assertEquals(Collections.emptyList(), NoticeTesting.said());
+    }
+
+    @Test
+    public void whereSomeAreKeptBackAndThereIsNoAnswerAboutTheRestItIsTheMissingAnswerThatIsSaid() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.settings.over18 = shown;
+            listed(0);
+            // The records do not say how the posts are marked, and the archive does not have the posts.
+            for (int i = 0; i < 7; i++) archived(i).put("link_id", i % 2 == 0 ? "t3_kept" : "t3_odd");
+            post("kept", "unavailable");
+            post("odd", "stranger");
+            assertEquals(range(0, 1), ids(app.scroll(USER)));
+            // One line, and the one that says what can be done about it: trying again may help.
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
+                    + " This is Reddit's list only."), NoticeTesting.said());
         }
     }
 
@@ -470,7 +575,7 @@ public class ProfileTest {
         archive.posts.add(new JSONObject().put("id", "silent").put("title", "Silent"));
         // Whether Reddit keeps a mature post from this person, only Reddit can say.
         assertEquals(Arrays.asList("c0", "c2"), ids(app.scroll(USER)));
-        assertEquals(Arrays.asList("Profile archive: Reddit did not answer about some archived comments."
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived comments."
                 + " They are left out here."), NoticeTesting.said());
 
         // With Reddit's answer, all of them are shown.
@@ -507,7 +612,7 @@ public class ProfileTest {
             post("q3", "stranger");
             post("q4", "stranger");
             assertEquals(shown ? range(0, 4) : range(0, 3), ids(app.scroll(USER)));
-            assertEquals(Arrays.asList("Profile archive: Reddit did not answer about some archived comments."
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived comments."
                     + " They are left out here."), NoticeTesting.said());
         }
     }
@@ -527,7 +632,7 @@ public class ProfileTest {
         next = app.page(USER, next, rows, seen);
         assertNull(next);
         assertEquals(range(0, 99), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: Reddit did not answer about the archived comments."
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
                 + " Pull down to refresh and try again."), NoticeTesting.said());
         // One question to the archive for each of the two pages, and none after that.
         assertEquals(2, searches());
@@ -554,7 +659,7 @@ public class ProfileTest {
         next = app.page(USER, next, rows, seen);
         assertNotNull(next);
         assertEquals(range(0, 50), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: Reddit did not answer about the archived comments."
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
                 + " Archived items may be missing here."), NoticeTesting.said());
         // Reddit answers again in time for the third page.
         app.reddit.lookups = "ok";
@@ -881,11 +986,12 @@ public class ProfileTest {
     @Test
     public void titlesThatAreThereAreUsedHoweverLongTheQuestionsToRedditTook() throws Exception {
         app.reddit.shape = "null";
-        for (int i = 0; i < 3; i++) archived(i);
-        // The archive has the post, and has it as not marked as mature. Without Reddit's
-        // word about the post, only such comments are shown.
+        // The records say that the post is not marked as mature, so the comments are shown
+        // without Reddit's word about the post. What they lack is its title.
+        for (int i = 0; i < 3; i++) archived(i).put("over_18", false);
         archive.posts.add(new JSONObject().put("id", "post1").put("title", "Looked up").put("over_18", false));
-        Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(300);
+        // Long enough for the archive to answer on a machine that is busy with other things.
+        Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(1_000);
         app.reddit.lookupDelayMs = 20_000;
         List<MiniApp.Row> rows = app.scroll(USER);
         assertEquals(range(0, 3), ids(rows));
@@ -930,8 +1036,9 @@ public class ProfileTest {
     @Test
     public void aQuestionRedditDoesNotAnswerDoesNotHoldThePageUp() throws Exception {
         app.reddit.shape = "null";
-        for (int i = 0; i < 80; i++) archived(i);
-        thePostIsInTheArchive();
+        // The records say that the post is not marked as mature: these comments are shown
+        // without an answer from anybody, however long anybody takes.
+        for (int i = 0; i < 80; i++) archivedInFull(i);
         Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(300);
         app.reddit.lookupDelayMs = 60_000;
         long started = System.nanoTime();
@@ -971,7 +1078,7 @@ public class ProfileTest {
     @Test
     public void oneSlowQuestionCostsOnlyItsOwnAnswer() throws Exception {
         app.reddit.shape = "null";
-        for (int i = 0; i < 80; i++) archived(i);
+        for (int i = 0; i < 80; i++) archivedInFull(i);
         Profile.detailsNs = TimeUnit.MILLISECONDS.toNanos(300);
         app.reddit.lookupDelayMs = 60_000;
         app.reddit.slowFor = "t1_c0";

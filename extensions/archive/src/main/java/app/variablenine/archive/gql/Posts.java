@@ -435,10 +435,12 @@ public final class Posts implements Feed {
                 // Tell apart: deleted by its author, kept from this person, removed.
                 .put("includeDeletedPosts", true)
                 .put("includeUnavailablePostReason", true)
+                // The community of the post: whether it is one for adults. (The profile of a
+                // post that is on one comes without being asked for.)
+                .put("includeSubredditInPosts", true)
                 // The rest only adds to the answer, and none of it is looked at here.
                 .put("skipModerationInfo", true)
                 .put("includeAwards", false)
-                .put("includeSubredditInPosts", false)
                 .put("includeMuxedMp4s", false)
                 .put("includeCommunityStatus", false)
                 .put("includeSubredditBackgroundColor", false)
@@ -500,8 +502,8 @@ public final class Posts implements Feed {
         return thing.over18Known ? Boolean.FALSE : null;
     }
 
-    /** Marked as mature when the archive saw the post, or on Reddit today. */
+    /** Marked as mature when the archive saw the post, or on Reddit today, or in a place that is for adults. */
     private static boolean marked(Thing post, JSONObject now) {
-        return post.over18 || (Fate.returned(now) && Boolean.TRUE.equals(now.opt("isNsfw")));
+        return post.over18 || Fate.saysMature(now);
     }
 }

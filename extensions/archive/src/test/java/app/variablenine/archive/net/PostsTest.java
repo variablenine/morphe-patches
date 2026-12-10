@@ -613,7 +613,7 @@ public class PostsTest {
             assertTrue(mode, text.startsWith("{ \"data\" : {\"profileFeed\""));
             assertTrue(mode, text.contains("\"hasNextPage\":false,\"endCursor\":null"));
             assertFalse(mode, text.contains("archived "));
-            assertEquals(mode, Arrays.asList("Profile archive: Reddit did not answer about the archived posts."
+            assertEquals(mode, Arrays.asList("Profile archive: no answer from Reddit about the archived posts."
                     + " This is Reddit's list only."), NoticeTesting.said());
             // The archive was asked once. Its rows cannot be shown now, so it is not asked for more of them.
             assertEquals(mode, 1, archive.asked.size());
@@ -634,7 +634,7 @@ public class PostsTest {
         assertFalse(text.contains("archived 1"));
         assertFalse(text.contains("archived 2"));
         assertEquals(1, FakeReddit.edgesOf(text).length());
-        assertEquals(Arrays.asList("Profile archive: Reddit did not answer about some archived posts."
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived posts."
                 + " They are left out here."), NoticeTesting.said());
 
         // With Reddit's answer all three are shown, whatever the answer is.
@@ -661,7 +661,7 @@ public class PostsTest {
             now(i, "up");
         }
         assertEquals(range(0, 10), ids(app.scrollPosts(USER)));
-        assertEquals(Arrays.asList("Profile archive: Reddit did not answer about some archived posts."
+        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived posts."
                 + " They are left out here."), NoticeTesting.said());
     }
 
@@ -671,7 +671,7 @@ public class PostsTest {
             startOver();
             app.reddit.shape = "banner";
             app.settings.over18 = shown;
-            for (int i = 0; i < 8; i++) archived(i);
+            for (int i = 0; i < 12; i++) archived(i);
             // 0: Reddit returns the post. 1: the shell of a deleted post. 2: nothing at all.
             now(0, "up");
             now(1, "deleted");
@@ -684,10 +684,79 @@ public class PostsTest {
             archive.posts.get(6).remove("over_18");
             archive.posts.get(7).remove("over_18");
             now(6, "up");
+            // 8: not marked itself, in a community for adults. 9: the shell of a deleted post in such a community.
+            now(8, "adult-community");
+            now(9, "deleted-adult");
+            // 10: on somebody's profile, not marked itself, and the profile is one for adults.
+            now(10, "adult-profile");
+            // 11: Reddit returns it and says nothing about its mark. The archive's word, that it
+            // was not marked, may be the older one: nobody who can know has said no.
+            now(11, "markless");
             // Off: what is not mature for all anybody said, and Reddit was heard about.
             // On: all but what Reddit keeps back. 3 is there on the archive's word that it is not mature.
-            assertEquals(shown ? Arrays.asList("p0", "p1", "p2", "p3", "p5", "p6", "p7")
-                    : Arrays.asList("p0", "p1", "p2", "p6"), ids(app.scrollPosts(USER)));
+            List<MiniApp.Row> rows = app.scrollPosts(USER);
+            assertEquals(shown ? Arrays.asList("p0", "p1", "p2", "p3", "p5", "p6", "p7", "p8", "p9", "p10", "p11")
+                    : Arrays.asList("p0", "p1", "p2", "p6"), ids(rows));
+            if (!shown) continue;
+            // What counts as mature is shown as mature.
+            for (String id : new String[]{"p5", "p8", "p9", "p10"}) {
+                assertEquals(id, "[\"NSFW\"]",
+                        row(rows, id).cell("IndicatorsCell").getJSONArray("indicators").toString());
+            }
+            for (String id : new String[]{"p0", "p1", "p2", "p3", "p6", "p7", "p11"}) {
+                assertNull(id, row(rows, id).cell("IndicatorsCell"));
+            }
+        }
+    }
+
+    @Test
+    public void whatIsKnownToBeMatureIsLeftOutForWhatItIsWhereMatureContentIsOff() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.settings.over18 = shown;
+            app.reddit.lookups = "errors";
+            List<String> evens = new ArrayList<>();
+            for (int i = 0; i < 30; i += 2) {
+                listed(i);
+                evens.add("p" + i);
+            }
+            // The archive saw every one of these marked as mature.
+            for (int i = 0; i < 250; i++) archived(i).put("over_18", true);
+            assertEquals(evens, ids(app.scrollPosts(USER)));
+            if (shown) {
+                // Where mature content is shown, it is the answer that is missing: Reddit might
+                // keep these from this person. That is said, and the archive is not asked on.
+                assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived posts."
+                        + " This is Reddit's list only."), NoticeTesting.said());
+                assertEquals(1, archive.asked.size());
+            } else {
+                // Where it is off, no answer could have put them on the list. Nothing is said,
+                // and the archive is asked on, as for any run of posts that are left out
+                // for what they are: there may be something else further down.
+                assertEquals(Collections.emptyList(), NoticeTesting.said());
+                assertEquals(3, archive.asked.size());
+            }
+        }
+    }
+
+    @Test
+    public void whereSomeAreKeptBackAndThereIsNoAnswerAboutTheRestItIsTheMissingAnswerThatIsSaid() throws Exception {
+        for (boolean shown : new boolean[]{false, true}) {
+            startOver();
+            NoticeTesting.listen();
+            app.reddit.shape = "banner";
+            app.settings.over18 = shown;
+            for (int i = 0; i < 6; i++) {
+                // The archive's records do not say how these were marked.
+                archived(i).remove("over_18");
+                now(i, i % 2 == 0 ? "unavailable" : "stranger");
+            }
+            assertEquals(Arrays.asList("profile_no_content_banner"), ids(app.scrollPosts(USER)));
+            // One line, and the one that says what can be done about it: trying again may help.
+            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived posts."
+                    + " This is Reddit's list only."), NoticeTesting.said());
+            assertEquals(0, app.known.size());
         }
     }
 
@@ -904,6 +973,8 @@ public class PostsTest {
             for (int i = 0; i < ids.length(); i++) assertTrue(asked.add(ids.getString(i)));
             assertTrue(variables.getBoolean("includeDeletedPosts"));
             assertTrue(variables.getBoolean("includeUnavailablePostReason"));
+            // The community: whether it is one for adults.
+            assertTrue(variables.getBoolean("includeSubredditInPosts"));
             assertEquals(1, lookup.getJSONObject("extensions").getJSONObject("persistedQuery").getInt("version"));
         }
         Collections.sort(sizes);
