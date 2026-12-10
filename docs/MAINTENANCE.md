@@ -42,6 +42,21 @@ Layout:
    that start with the old name; this form follows along in either order. `SiblingSync.AUTHORITIES`
    in the extension and `YOUTUBE_PACKAGES`/`REDDIT_PACKAGES` in `ReminderSpot.kt` list the names
    the apps can end up with and must be changed together.
+   One thing does not follow along, and is left as it is so far: when patching ends, Clone app
+   rewrites every `<provider>` entry of the manifest, the ones inside `<queries>` too, and puts
+   the clone's name and an underscore in front of an authority that does not start with the
+   app's own package name. In a cloned Reddit the two entries Duet reminders writes for
+   YouTube's reminder provider then read
+   `com.reddit.frontpage.morphe_com.google.android.youtube.duetnudge` and
+   `com.reddit.frontpage.morphe_app.morphe.android.youtube.duetnudge` (seen in the manifest of
+   Reddit 2026.40.0 patched with every official patch of v2.5.0), and no provider has such a
+   name. The clone then no longer asks Android to let it see YouTube's reminder provider, and
+   `SiblingSync.siblings` finds YouTube only where Android lets the clone see it for another
+   reason. Android's documentation names one: an app sees the apps that have used a provider of
+   its own, and the entries the patch writes into YouTube name the clone's provider (GmsCore
+   support rewrites only authorities that start with YouTube's own package name). What this
+   does to reminders on a phone was not tried. `<package>` entries inside `<queries>` are not
+   rewritten by Clone app.
 4. **The extensions must avoid what the official patches rewrite in every class of an app:**
    no class extending `Activity` or `Application`, no `attachBaseContext`, no `Vibrator`, no
    `PackageManager.getPackageInfo`, no `versionCode`, no installer-source getters, no
