@@ -24,16 +24,18 @@ import app.variablenine.archive.merge.Cursor;
  * Asks the Arctic Shift archive what a person posted or commented.
  *
  * <p>Arctic Shift is a free service run by a volunteer. It is asked as little as
- * possible: one request per page that is shown, a second one only when post titles are
- * missing, never in a loop, and not at all for a while after it said it is busy.</p>
+ * possible: one request per page that is shown, a second one only when something about
+ * the posts that comments are under is missing, never in a loop, and not at all for a
+ * while after it said it is busy.</p>
  *
  * <p>The requests go out over the platform's own connection, never through the Reddit
  * app's network stack. That stack adds the signed-in person's Reddit token and device
  * ids to everything that passes through it, and none of that may reach a third party.
  * What the archive is sent: the name of the profile that is being looked at, the time
- * from which on its things are wanted, the ids of posts whose titles are missing, and a
- * name for this patch that is the same on every phone. What it sees besides is the
- * network address the request comes from, as every server does.</p>
+ * from which on its things are wanted, the ids of posts that comments are under where
+ * their titles or their marks are missing, and a name for this patch that is the same
+ * on every phone. What it sees besides is the network address the request comes from,
+ * as every server does.</p>
  */
 public final class ArcticShift {
 
@@ -64,14 +66,31 @@ public final class ArcticShift {
 
     /** The archive takes up to 500 ids at once. */
     private static final int MOST_IDS = 400;
+
+    /** What the archive has about a post that a comment is under. */
+    public static final class About {
+        /** Null: the archive has none. */
+        public final String title;
+        /** Whether the post was marked as mature when the archive saw it. Null: its record does not say. */
+        public final Boolean mature;
+
+        About(String title, Boolean mature) {
+            this.title = title;
+            this.mature = mature;
+        }
+    }
+
+    /** A post the archive was asked about and does not have. */
+    private static final About UNKNOWN = new About(null, null);
+
     /**
-     * Titles that were asked for before. People comment under the same post many times,
-     * and a list is scrolled page after page: without this the same titles would be
-     * asked for with every page.
+     * Posts that were asked about before. People comment under the same post many times,
+     * and a list is scrolled page after page: without this the same posts would be
+     * asked about with every page.
      */
-    private static final Map<String, String> TITLES = new LinkedHashMap<String, String>(256, 0.75f, true) {
+    private static final Map<String, About> POSTS = new LinkedHashMap<String, About>(256, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<String, About> eldest) {
             return size() > 2_000;
         }
     };
@@ -179,20 +198,21 @@ public final class ArcticShift {
     }
 
     /**
-     * Titles of posts, for comments that the archive stored without the title of their post.
+     * The posts that comments are under, for comments that the archive stored without
+     * the title of their post or without its mark.
      *
-     * @return titles by post id; posts the archive does not have are left out
+     * @return what the archive has, by post id; posts it does not have are left out
      */
-    public static Map<String, String> titles(Call call, Set<String> postIds) throws IOException {
-        Map<String, String> out = new HashMap<>();
+    public static Map<String, About> posts(Call call, Set<String> postIds) throws IOException {
+        Map<String, About> out = new HashMap<>();
         Set<String> ids = new LinkedHashSet<>();
-        synchronized (TITLES) {
+        synchronized (POSTS) {
             for (String id : postIds) {
                 if (!Thing.isId(id)) continue;
-                String known = TITLES.get(id);
+                About known = POSTS.get(id);
                 if (known == null) {
                     if (ids.size() < MOST_IDS) ids.add(id);
-                } else if (!known.isEmpty()) {
+                } else if (known != UNKNOWN) {
                     out.put(id, known);
                 }
             }
@@ -200,7 +220,7 @@ public final class ArcticShift {
         if (ids.isEmpty()) return out;
         if (!available()) throw new IOException("paused");
 
-        StringBuilder url = new StringBuilder(base).append("/api/posts/ids?fields=id,title&ids=");
+        StringBuilder url = new StringBuilder(base).append("/api/posts/ids?fields=id,title,over_18&ids=");
         boolean first = true;
         for (String id : ids) {
             if (!first) url.append(',');
@@ -208,16 +228,22 @@ public final class ArcticShift {
             first = false;
         }
         JSONArray data = list(call, url.toString());
+        Map<String, About> found = new HashMap<>();
         for (int i = 0; i < data.length(); i++) {
             JSONObject o = data.optJSONObject(i);
             if (o == null) continue;
             Object id = o.opt("id");
+            // Only what was asked about. An answer is not taken at its word about anything else.
+            if (!(id instanceof String) || !ids.contains(id)) continue;
             Object title = o.opt("title");
-            if (id instanceof String && title instanceof String) out.put((String) id, (String) title);
+            Object mature = o.opt("over_18");
+            found.put((String) id, new About(title instanceof String ? (String) title : null,
+                    mature instanceof Boolean ? (Boolean) mature : null));
         }
-        synchronized (TITLES) {
-            // What the archive does not have is remembered too, as an empty title.
-            for (String id : ids) TITLES.put(id, out.containsKey(id) ? out.get(id) : "");
+        out.putAll(found);
+        synchronized (POSTS) {
+            // What the archive does not have is remembered too.
+            for (String id : ids) POSTS.put(id, found.containsKey(id) ? found.get(id) : UNKNOWN);
         }
         return out;
     }
@@ -325,8 +351,8 @@ public final class ArcticShift {
             failures = 0;
             pausedUntil = 0;
         }
-        synchronized (TITLES) {
-            TITLES.clear();
+        synchronized (POSTS) {
+            POSTS.clear();
         }
     }
 

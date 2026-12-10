@@ -16,4 +16,6 @@ public final class Notes {
     public final Map<String, JSONObject> now = new HashMap<>();
     /** Titles of posts that the archive stored separately from a comment, by post id. */
     public final Map<String, String> titles = new HashMap<>();
+    /** Whether the archive has a post marked as mature, by post id, for posts that comments are under. */
+    public final Map<String, Boolean> mature = new HashMap<>();
 }

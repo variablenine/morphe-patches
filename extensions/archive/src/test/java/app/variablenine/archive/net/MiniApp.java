@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 
 import app.variablenine.archive.core.OwnTesting;
+import app.variablenine.archive.core.Viewer;
+import app.variablenine.archive.core.ViewerTesting;
 import app.variablenine.archive.core.Times;
 import okhttp3.Interceptor;
 import okhttp3.MediaType;
@@ -74,6 +76,21 @@ final class MiniApp {
     /** Who is signed in. Null: nobody. */
     String viewer = "The_Viewer";
 
+    /**
+     * The app's keeper of settings, as far as the patch has to do with it: an object with
+     * a method under a name that means nothing, which says whether mature content is shown.
+     */
+    public static final class Settings {
+        volatile boolean over18 = true;
+
+        public final boolean j() {
+            return over18;
+        }
+    }
+
+    /** The settings of whoever is signed in. Mature content is switched on unless a test switches it off. */
+    final Settings settings = new Settings();
+
     /** Posts the app knows all about, for its menu and its buttons: ids without t3_. */
     final Set<String> known = new HashSet<>();
     /** How many of the app's questions about posts came back with an answer it threw away. */
@@ -82,6 +99,9 @@ final class MiniApp {
     MiniApp() {
         // The app keeps the accounts that are signed in with Android.
         OwnTesting.signedIn(viewer);
+        // What the patch adds to the constructor of the app's keeper of settings.
+        ViewerTesting.restore();
+        Viewer.keeper(settings, "j");
         // The app's own interceptors: one that adds who is signed in, then the one that sends.
         Interceptor signIn = chain -> chain.proceed(chain.request().newBuilder()
                 .header("Authorization", "Bearer app-token").build());
@@ -94,6 +114,11 @@ final class MiniApp {
         OkHttpClient.Builder third = second.build().newBuilder();
         ClientHook.onClientBuild(third);
         client = third.build();
+    }
+
+    /** The app's keeper of settings reports again, with this as the name of its method. */
+    void viewer(String method) {
+        Viewer.keeper(settings, method);
     }
 
     Request request(String operation, JSONObject variables) throws Exception {

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Set;
 
 import app.variablenine.archive.core.OwnTesting;
+import app.variablenine.archive.core.ViewerTesting;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Headers;
 import okhttp3.Response;
@@ -49,6 +50,7 @@ public class PostsTest {
     public void tearDown() {
         ShiftTesting.restore();
         OwnTesting.restore();
+        ViewerTesting.restore();
         archive.close();
     }
 
@@ -540,6 +542,98 @@ public class PostsTest {
         // Either mark is enough. Which of the two is right cannot be told from here.
         assertEquals("[\"NSFW\"]", rows.get(4).cell("IndicatorsCell").getJSONArray("indicators").toString());
         assertNull(rows.get(4).cell("PreviewTextCell"));
+    }
+
+    @Test
+    public void matureArchivedPostsAreOnlyAddedWhereTheAppShowsMatureContent() throws Exception {
+        listed(0);
+        // 1: marked when the archive saw it. 2: marked on Reddit today. 3: marked as a spoiler only.
+        // 4: plain. 5: marked when the archive saw it, and Reddit no longer returns it.
+        for (int i = 0; i < 6; i++) archived(i);
+        archive.posts.get(1).put("over_18", true);
+        archive.posts.get(5).put("over_18", true);
+        now(1, "up");
+        now(2, "mature");
+        now(3, "spoiler");
+        now(4, "up");
+
+        app.settings.over18 = false;
+        List<MiniApp.Row> rows = app.scrollPosts(USER);
+        assertEquals(Arrays.asList("p0", "p3", "p4"), ids(rows));
+        // The app is told about no post that is not in the list.
+        assertEquals(new HashSet<>(Arrays.asList("p0", "p3", "p4")), app.known);
+        assertEquals(0, app.thrownAway);
+
+        startOver();
+        listed(0);
+        for (int i = 0; i < 6; i++) archived(i);
+        archive.posts.get(1).put("over_18", true);
+        archive.posts.get(5).put("over_18", true);
+        now(1, "up");
+        now(2, "mature");
+        now(3, "spoiler");
+        now(4, "up");
+        rows = app.scrollPosts(USER);
+        assertEquals(range(0, 6), ids(rows));
+        assertEquals("[\"NSFW\"]", rows.get(1).cell("IndicatorsCell").getJSONArray("indicators").toString());
+        assertEquals("[\"NSFW\"]", rows.get(2).cell("IndicatorsCell").getJSONArray("indicators").toString());
+        assertEquals("[\"NSFW\"]", rows.get(5).cell("IndicatorsCell").getJSONArray("indicators").toString());
+    }
+
+    @Test
+    public void whereTheAppCannotBeAskedMaturePostsAreLeftOut() throws Exception {
+        for (int i = 0; i < 3; i++) archived(i);
+        archive.posts.get(1).put("over_18", true);
+        // An app that never said where it keeps its settings.
+        ViewerTesting.restore();
+        assertEquals(Arrays.asList("p0", "p2"), ids(app.scrollPosts(USER)));
+    }
+
+    @Test
+    public void aSettingsKeeperThatFailsCountsAsMatureContentOff() throws Exception {
+        for (int i = 0; i < 3; i++) archived(i);
+        archive.posts.get(1).put("over_18", true);
+        ViewerTesting.restore();
+        // The name the patch found is not a method of the object that reports.
+        app.viewer("no_such_method");
+        assertEquals(Arrays.asList("p0", "p2"), ids(app.scrollPosts(USER)));
+    }
+
+    @Test
+    public void aProfileOfNothingButMaturePostsStaysAsRedditHasIt() throws Exception {
+        for (int i = 0; i < 450; i++) archived(i).put("over_18", true);
+        app.settings.over18 = false;
+        assertTrue(app.scrollPosts(USER).isEmpty());
+        // Reddit's own answer, exactly as Reddit wrote it, and nothing in its place.
+        assertEquals(1, app.answers.size());
+        assertEquals("{ \"data\" : {\"profileFeed\":{\"__typename\":\"SDProfileFeed\",\"elements\":{"
+                + "\"pageInfo\":{\"__typename\":\"PageInfo\",\"hasNextPage\":false,\"endCursor\":null},"
+                + "\"futureField\":1.50e2,\"edges\":[]}}} }", app.answers.get(0));
+        // Asked once and three times more, then left alone, as for posts that Reddit keeps back.
+        assertEquals(4, archive.asked.size());
+        assertEquals(0, app.known.size());
+    }
+
+    @Test
+    public void underRedditsLineAboutHiddenPostsMatureOnesAreNotPutEither() throws Exception {
+        app.reddit.shape = "banner";
+        for (int i = 0; i < 30; i++) archived(i).put("over_18", true);
+        app.settings.over18 = false;
+        // Reddit's line stays, since there is nothing to show in its place.
+        assertEquals(Arrays.asList("profile_no_content_banner"), ids(app.scrollPosts(USER)));
+        assertTrue(app.answers.get(0).contains(FakeReddit.banner("POST_VISITOR_FILTERED")));
+        assertEquals(0, app.known.size());
+    }
+
+    @Test
+    public void belowALongRunOfMaturePostsTheOthersAreStillFound() throws Exception {
+        // 150 mature posts, then 20 that are not: more than one answer of the archive deep.
+        for (int i = 0; i < 170; i++) {
+            JSONObject post = archived(i);
+            if (i < 150) post.put("over_18", true);
+        }
+        app.settings.over18 = false;
+        assertEquals(range(150, 170), ids(app.scrollPosts(USER)));
     }
 
     @Test

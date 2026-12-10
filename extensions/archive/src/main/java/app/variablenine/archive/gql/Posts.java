@@ -221,7 +221,7 @@ public final class Posts implements Feed {
 
         // Marked as mature or as a spoiler when the archive saw it, or on Reddit today.
         // The archive looked at the post when it was new, and marks are often set later.
-        boolean mature = post.over18 || (there && Boolean.TRUE.equals(now.opt("isNsfw")));
+        boolean mature = marked(post, now);
         boolean spoiler = post.spoiler || (there && Boolean.TRUE.equals(now.opt("isSpoiler")));
 
         // A post that is up reads the way it reads on Reddit today. Its text may have
@@ -482,5 +482,15 @@ public final class Posts implements Feed {
     public boolean withheld(Thing thing, Notes notes) {
         JSONObject now = notes.now.get(thing.id);
         return now != null && "UnavailablePost".equals(now.opt("__typename"));
+    }
+
+    @Override
+    public boolean mature(Thing thing, Notes notes) {
+        return marked(thing, notes.now.get(thing.id));
+    }
+
+    /** Marked as mature when the archive saw the post, or on Reddit today. */
+    private static boolean marked(Thing post, JSONObject now) {
+        return post.over18 || (Fate.returned(now) && Boolean.TRUE.equals(now.opt("isNsfw")));
     }
 }

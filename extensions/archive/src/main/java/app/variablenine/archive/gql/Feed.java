@@ -67,4 +67,12 @@ public interface Feed {
      * their age. Such a thing is not shown from the archive either.
      */
     boolean withheld(Thing thing, Notes notes);
+
+    /**
+     * Whether a thing is mature content, as far as anybody said: marked so when the
+     * archive saw it or on Reddit today, and for a comment, under a post that is. Where
+     * nothing says either way about a comment's post, the answer is yes: this is asked
+     * for a person who is not shown such content, and a guess must not show it.
+     */
+    boolean mature(Thing thing, Notes notes);
 }

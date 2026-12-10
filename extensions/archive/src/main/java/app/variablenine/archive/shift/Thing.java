@@ -40,7 +40,13 @@ public final class Thing implements Merger.Archived {
     public final String domain;
     public final String permalink;
     public final boolean self;
+    /**
+     * Marked as mature when the archive saw it. For a comment this is the mark of the
+     * post it is under, and only some records carry it: see {@link #over18Known}.
+     */
     public final boolean over18;
+    /** Whether the record says anything about that mark. For a post it always does. */
+    public final boolean over18Known;
     public final boolean spoiler;
     public final long comments;
     /** Posts: what Reddit took the post for: image, link, hosted:video ... Null where it did not say. */
@@ -106,6 +112,7 @@ public final class Thing implements Merger.Archived {
         permalink = text(o, "permalink");
         self = o.optBoolean("is_self", false);
         over18 = o.optBoolean("over_18", false);
+        over18Known = o.opt("over_18") instanceof Boolean;
         spoiler = o.optBoolean("spoiler", false);
         comments = number(o, "num_comments", 0);
         hint = text(o, "post_hint");

@@ -33,6 +33,8 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
     volatile int busyFirst;
     /** The archive returns what it has of anybody, whoever is asked about. */
     volatile boolean anyAuthor;
+    /** The archive answers this many requests and fails after that (status 500). Negative: no such limit. */
+    volatile int failAfter = -1;
 
     final List<HttpUrl> asked = Collections.synchronizedList(new ArrayList<HttpUrl>());
     final List<Headers> headers = Collections.synchronizedList(new ArrayList<Headers>());
@@ -94,6 +96,7 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
                         .body("Too many requests").build();
             }
             if (mode.equals("down")) return response.code(500).body("oops").build();
+            if (failAfter >= 0 && asked.size() > failAfter) return response.code(500).body("oops").build();
             if (mode.equals("timeout")) {
                 return response.code(422).body("{\"data\":null,\"error\":\"Timeout. Maybe slow down a bit\"}").build();
             }
@@ -130,13 +133,18 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
         return new JSONObject().put("data", data).toString();
     }
 
+    /** As the archive does: of each post it has, the fields that were asked for and that the post has. */
     private String ids(HttpUrl url) throws Exception {
+        String[] fields = url.queryParameter("fields").split(",");
         JSONArray data = new JSONArray();
         for (String id : url.queryParameter("ids").split(",")) {
             for (JSONObject post : posts) {
-                if (id.equals(post.optString("id"))) {
-                    data.put(new JSONObject().put("id", id).put("title", post.optString("title")));
+                if (!id.equals(post.optString("id"))) continue;
+                JSONObject out = new JSONObject();
+                for (String field : fields) {
+                    if (post.has(field)) out.put(field, post.get(field));
                 }
+                data.put(out);
             }
         }
         return new JSONObject().put("data", data).toString();

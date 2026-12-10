@@ -25,6 +25,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
 import app.variablenine.archive.core.OwnTesting;
+import app.variablenine.archive.core.ViewerTesting;
 import app.variablenine.archive.shift.ArcticShift;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Call;
@@ -57,6 +58,7 @@ public class ProfileTest {
     public void tearDown() {
         ShiftTesting.restore();
         OwnTesting.restore();
+        ViewerTesting.restore();
         archive.close();
     }
 
@@ -222,6 +224,71 @@ public class ProfileTest {
         archived(0);
         List<MiniApp.Row> rows = app.scroll(USER);
         assertEquals("A post", rows.get(0).title);
+    }
+
+    @Test
+    public void commentsUnderMaturePostsAreOnlyAddedWhereTheAppShowsMatureContent() throws Exception {
+        listed(0);
+        // 1, 2: the comment's own record says. 3, 4, 5: it does not, and the post's record is asked.
+        for (int i = 0; i < 6; i++) archived(i);
+        archive.comments.get(1).put("over_18", true).put("link_title", "An adult post");
+        archive.comments.get(2).put("over_18", false).put("link_title", "A post");
+        archive.comments.get(3).put("link_id", "t3_adult");
+        archive.comments.get(4).put("link_id", "t3_plain");
+        archive.comments.get(5).put("link_id", "t3_nowhere");
+        archive.posts.add(new JSONObject().put("id", "adult").put("title", "Adult").put("over_18", true));
+        archive.posts.add(new JSONObject().put("id", "plain").put("title", "Plain").put("over_18", false));
+        archive.posts.add(new JSONObject().put("id", "post1").put("title", "First").put("over_18", false));
+
+        app.settings.over18 = false;
+        List<MiniApp.Row> rows = app.scroll(USER);
+        // 5 is under a post the archive does not have: nobody said, and it stays out.
+        assertEquals(Arrays.asList("c0", "c2", "c4"), ids(rows));
+        assertEquals("Plain", rows.get(2).title);
+        HttpUrl lookup = archive.asked.get(1);
+        assertEquals("/api/posts/ids", lookup.encodedPath());
+        assertEquals("id,title,over_18", lookup.queryParameter("fields"));
+        assertEquals(new HashSet<>(Arrays.asList("adult", "plain", "nowhere")),
+                new HashSet<>(Arrays.asList(lookup.queryParameter("ids").split(","))));
+
+        startOver();
+        listed(0);
+        for (int i = 0; i < 6; i++) archived(i);
+        archive.comments.get(1).put("over_18", true).put("link_title", "An adult post");
+        archive.comments.get(2).put("over_18", false).put("link_title", "A post");
+        archive.comments.get(3).put("link_id", "t3_adult");
+        archive.comments.get(4).put("link_id", "t3_plain");
+        archive.comments.get(5).put("link_id", "t3_nowhere");
+        archive.posts.add(new JSONObject().put("id", "adult").put("title", "Adult").put("over_18", true));
+        archive.posts.add(new JSONObject().put("id", "plain").put("title", "Plain").put("over_18", false));
+        assertEquals(range(0, 6), ids(app.scroll(USER)));
+    }
+
+    @Test
+    public void whereMatureContentIsShownNoPostIsLookedUpForItsMarkAlone() throws Exception {
+        // The comments have the titles of their posts and say nothing about a mark.
+        for (int i = 0; i < 3; i++) archived(i).put("link_title", "A post");
+        assertEquals(range(0, 3), ids(app.scroll(USER)));
+        assertEquals(1, archive.asked.size());
+
+        startOver();
+        for (int i = 0; i < 3; i++) archived(i).put("link_title", "A post");
+        archive.posts.add(new JSONObject().put("id", "post1").put("title", "First").put("over_18", false));
+        app.settings.over18 = false;
+        assertEquals(range(0, 3), ids(app.scroll(USER)));
+        assertEquals(2, archive.asked.size());
+        assertEquals("/api/posts/ids", archive.asked.get(1).encodedPath());
+    }
+
+    @Test
+    public void whenThePostsCannotBeLookedUpCommentsThatSayNothingStayOut() throws Exception {
+        listed(0);
+        for (int i = 1; i < 4; i++) archived(i);
+        archive.comments.get(0).put("over_18", false);
+        app.settings.over18 = false;
+        // The archive answers the list and then nothing else.
+        archive.failAfter = 1;
+        assertEquals(Arrays.asList("c0", "c1"), ids(app.scroll(USER)));
     }
 
     @Test

@@ -21,6 +21,7 @@ import java.util.concurrent.TimeoutException;
 import app.variablenine.archive.core.Log;
 import app.variablenine.archive.core.Notice;
 import app.variablenine.archive.core.Own;
+import app.variablenine.archive.core.Viewer;
 import app.variablenine.archive.gql.Comments;
 import app.variablenine.archive.gql.Feed;
 import app.variablenine.archive.gql.Notes;
@@ -486,9 +487,10 @@ final class Profile {
 
     /**
      * Finds out what is to be known about the rows that come from the archive, and takes
-     * out the ones that Reddit keeps from this person.
+     * out the ones that Reddit keeps from this person, and the mature ones where the app
+     * shows this person no mature content.
      *
-     * @return how many rows were taken out
+     * @return how many rows were taken out because Reddit keeps them from this person
      */
     private static int describe(Plan plan, Interceptor.Chain chain, Merger.Result<String, Thing> result,
                                 Notes notes) throws Canceled {
@@ -497,8 +499,10 @@ final class Profile {
             if (row.archived != null) added.add(row.archived);
         }
         if (added.isEmpty()) return 0;
+        // Asked once for the page, and before anything is looked up: what is looked up depends on it.
+        boolean mature = Viewer.mature();
         try {
-            details(plan, chain, added, notes);
+            details(plan, chain, added, notes, mature);
         } catch (Canceled e) {
             throw e;
         } catch (Throwable t) {
@@ -507,10 +511,15 @@ final class Profile {
         int keptBack = 0;
         for (java.util.Iterator<Merger.Row<String, Thing>> rows = result.rows.iterator(); rows.hasNext(); ) {
             Thing thing = rows.next().archived;
-            if (thing != null && plan.feed.withheld(thing, notes)) {
+            if (thing == null) continue;
+            if (plan.feed.withheld(thing, notes)) {
                 rows.remove();
                 result.added--;
                 keptBack++;
+            } else if (!mature && plan.feed.mature(thing, notes)) {
+                // Left out without a word. A message would say that there is something to look for.
+                rows.remove();
+                result.added--;
             }
         }
         return keptBack;
@@ -521,25 +530,28 @@ final class Profile {
     }
 
     /**
-     * What is known only by asking again: the titles of the posts that comments are
-     * under, from the archive, and what Reddit says about the added things today.
+     * What is known only by asking again: about the posts that comments are under, from
+     * the archive, and what Reddit says about the added things today.
+     *
+     * @param mature whether the app shows this person mature content. If it does not, it
+     *               has to be known of every comment whether its post is marked as mature.
      */
-    private static void details(Plan plan, Interceptor.Chain chain, List<Thing> added, Notes notes)
-            throws Canceled {
+    private static void details(Plan plan, Interceptor.Chain chain, List<Thing> added, Notes notes,
+                                boolean mature) throws Canceled {
         long deadline = System.nanoTime() + detailsNs;
         Feed feed = plan.feed;
 
-        Asking<Map<String, String>> titles = null;
+        Asking<Map<String, ArcticShift.About>> posts = null;
         if (!feed.posts()) {
-            final Set<String> untitled = new LinkedHashSet<>();
+            final Set<String> wanted = new LinkedHashSet<>();
             for (Thing comment : added) {
-                if (comment.linkTitle == null) untitled.add(comment.linkId);
+                if (comment.linkTitle == null || (!mature && !comment.over18Known)) wanted.add(comment.linkId);
             }
-            if (!untitled.isEmpty()) {
-                titles = ask(new Work<Map<String, String>>() {
+            if (!wanted.isEmpty()) {
+                posts = ask(new Work<Map<String, ArcticShift.About>>() {
                     @Override
-                    public Map<String, String> run(ArcticShift.Call call) throws Exception {
-                        return ArcticShift.titles(call, untitled);
+                    public Map<String, ArcticShift.About> run(ArcticShift.Call call) throws Exception {
+                        return ArcticShift.posts(call, wanted);
                     }
                 });
             }
@@ -547,10 +559,16 @@ final class Profile {
 
         try {
             lookup(plan, chain, added, notes, deadline);
-            Map<String, String> found = await(titles, deadline, chain);
-            if (found != null) notes.titles.putAll(found);
+            Map<String, ArcticShift.About> found = await(posts, deadline, chain);
+            if (found != null) {
+                for (Map.Entry<String, ArcticShift.About> post : found.entrySet()) {
+                    ArcticShift.About about = post.getValue();
+                    if (about.title != null) notes.titles.put(post.getKey(), about.title);
+                    if (about.mature != null) notes.mature.put(post.getKey(), about.mature);
+                }
+            }
         } finally {
-            cancel(titles);
+            cancel(posts);
         }
     }
 

@@ -196,4 +196,17 @@ public final class Comments implements Feed {
     public boolean withheld(Thing thing, Notes notes) {
         return false;
     }
+
+    /**
+     * A comment has no mark of its own. It counts by the post it is under. Reddit's
+     * answer about a comment does not say, so this is the archive's word: on the
+     * comment's own record where that carries the mark, otherwise on the record of the
+     * post. Without either, nobody said, and the answer is yes.
+     */
+    @Override
+    public boolean mature(Thing thing, Notes notes) {
+        if (thing.over18Known) return thing.over18;
+        Boolean post = notes.mature.get(thing.linkId);
+        return post == null || post;
+    }
 }
