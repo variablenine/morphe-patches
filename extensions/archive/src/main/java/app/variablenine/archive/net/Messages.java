@@ -7,11 +7,11 @@ import app.variablenine.archive.shift.ArcticShift;
  *
  * <p>Android shows two lines of such a message and cuts the rest off: see
  * {@link app.variablenine.archive.core.Notice}. Its own layout leaves the text of a
- * message 234 dp, which is 35 to 40 letters a line at the size it uses. So a message
- * is one or two short sentences, the first saying what happened and the second what
- * to do or what follows, and there is no room for the patch's name in front of them:
- * with it, most of these took three lines. {@code MessagesTest} measures every one of
- * them. A new message belongs there too.</p>
+ * message 234 dp or a little more, which is 35 to 40 letters a line at the size it
+ * uses. So a message is one or two short sentences, the first saying what happened
+ * and the second what to do or what follows, and there is no room for the patch's
+ * name in front of them: with it, most of these took three lines. {@code MessagesTest}
+ * measures every one of them. A new message belongs there too.</p>
  */
 final class Messages {
 

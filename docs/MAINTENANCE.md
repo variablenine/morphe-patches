@@ -295,14 +295,20 @@ Each of these is there for a reason that is easy to undo by accident.
 - **A message is short, and it is for somebody who is looking at the app** (`net/Messages.java`,
   `core/Notice.java`). Android shows no more than two lines of a toast of an app that targets
   Android 12 or later, and cuts off the rest. Its system interface lays the text out
-  (`text_toast.xml`, read as of Android 14): a box of 300 dp at the most (`toast_width`), 16 dp
-  of padding at either side, the app's icon of 24 dp and 10 dp after it, which leaves 234 dp
-  for text of 14 sp. That is 35 to 40 letters a line. The messages of 2.1.0 began with
-  "Profile archive: ", and laid out like that only the two shortest of them were shown whole.
-  Now a message is one or two short sentences without the patch's name, and `MessagesTest` lays
-  every one of them out with Android's letters, in that width and in one a tenth narrower
-  (most still fit where letters are a fifth wider). A new message belongs in that test. What a
-  phone's maker changed about the layout, and text that is set larger, are not covered.
+  (`text_toast.xml`, the same in Android 14, 15 and 16): 16 dp of padding at either side, the
+  app's icon of 24 dp and 10 dp after it, then the text at 14 sp. The layout names 300 dp as
+  the most (`toast_width`), which would leave the text 234 dp. The kind of row that is written
+  on takes no such limit, so in fact the window decides: one that is as wide as its content is
+  laid out in 320 dp first on a phone, more on a tablet (`config_prefDialogWidth`, in
+  `ViewRootImpl.measureHierarchy`), which leaves the text 254 dp. `MessagesTest` shows the row
+  doing so with Android's own layout for a message that an app draws itself, which is written
+  the same way. The smaller of the two, 234 dp, is what the messages are measured against: 35
+  to 40 letters a line. The messages of 2.1.0 began with "Profile archive: ", and laid out like
+  that only the two shortest of them were shown whole. Now a message is one or two short
+  sentences without the patch's name, and the test lays every one of them out with Android's
+  letters, in that width and in one a tenth narrower (most still fit where letters are a fifth
+  wider). A new message belongs in that test. What a phone's maker changed about the layout,
+  and text that is set larger, are not covered.
 
   The same message is not shown twice in half a minute, and another message is not held back
   by it. A message that is due while the app is not in front of the person, which the end of a

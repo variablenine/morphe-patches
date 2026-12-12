@@ -191,8 +191,9 @@ what happened in between (taken down and put back, say) was seen by nobody.
   within a second ("Timeout. Maybe slow down a bit") and answered the same question a moment
   later. So the patch asks again when that happens, a little later each time and up to eight
   times. That takes half a minute or so when every try is turned away, and no try begins later
-  than three quarters of a minute after the first. Version 2.1.0 asked once and then left the
-  archive alone, which is why it showed "no answer from Arctic Shift" on most profiles.
+  than three quarters of a minute after the first. Version 2.1.0 asked once, and left the
+  archive alone for a minute or more after two questions without an answer, which is why it so
+  often showed "no answer from Arctic Shift".
 
   A page that has posts or comments of Reddit's to show waits up to seven seconds for the
   archive. A page that has nothing else to show (a profile that hides everything, or a list past
