@@ -152,7 +152,7 @@ what happened in between (taken down and put back, say) was seen by nobody.
   does not show that post to your account (by law, or because of your age), the post is left
   out, and so are the comments under it. Nothing is put in their place, and nothing is said,
   unless that leaves a page with nothing from the archive at all: then a short message says
-  that Reddit does not show some archived posts or comments to your account.
+  that Reddit keeps some archived posts or comments from your account.
 - **Without Reddit's answer, less is added, and a short message says so.** Reddit may not answer
   about a post within the three seconds a page waits, or answer in a way this version of the
   patch does not understand. And after three of these questions in a row have failed, the patch
@@ -208,9 +208,13 @@ what happened in between (taken down and put back, say) was seen by nobody.
   problem, it cannot be reached, it asked for a break. After three searches in a row that ended
   without an answer the archive is left alone for half a minute, and for twice as long after each
   further one, up to five minutes. A break of up to half a minute that the archive itself asks
-  for is waited out. The messages are short because Android shows two lines of them. The same
-  message is not shown twice in half a minute, and none is shown while Reddit is not on the
-  screen.
+  for is waited out.
+
+  The messages are short, and do not begin with the patch's name, because Android shows two
+  lines of a message and cuts off the rest. Each was measured to fit in the space and the
+  letters of Android's own layout. A phone whose maker changed that layout, or on which text
+  is set larger, may still cut one short. The same message is not shown twice in half a minute,
+  and none is shown while Reddit is not on the screen.
 - Things that were never public were never archived: private communities, for one.
 
 ### Together with the official Morphe patches

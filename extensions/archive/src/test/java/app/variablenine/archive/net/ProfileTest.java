@@ -444,8 +444,8 @@ public class ProfileTest {
         assertEquals(range(0, 1), ids(app.scroll(USER)));
         // Two pages: Reddit's one row, and the end of the list. With each of them it is said why nothing was added.
         assertEquals(2, app.answers.size());
-        assertEquals(Arrays.asList("Profile archive: Reddit does not show some archived comments to your account.",
-                "Profile archive: Reddit does not show some archived comments to your account."), NoticeTesting.said());
+        assertEquals(Arrays.asList("Reddit keeps some archived comments from your account.",
+                "Reddit keeps some archived comments from your account."), NoticeTesting.said());
         // The archive is asked once for the first page and four times for the second. Then it is
         // left alone, with a hundred comments not looked at: going on could mean going on for thousands.
         assertEquals(5, searches());
@@ -474,8 +474,8 @@ public class ProfileTest {
             for (int i = 0; i < 250; i++) archivedInFull(i);
             List<MiniApp.Row> rows = app.scroll(USER);
             assertEquals(mode, evens, ids(rows));
-            assertEquals(mode, Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
-                    + " This is Reddit's list only."), NoticeTesting.said());
+            assertEquals(mode, Arrays.asList("The archived comments are left out: Reddit did not answer."),
+                    NoticeTesting.said());
             // The archive was asked once. Its rows cannot be shown now, so it is not asked for more of them.
             assertEquals(mode, 1, archive.asked.size());
             // What the app got is Reddit's own answer, character for character, with Reddit's own cursor.
@@ -506,8 +506,8 @@ public class ProfileTest {
             if (shown) {
                 // Where mature content is shown, it is the answer that is missing: Reddit might
                 // keep these from this person. That is said, and the archive is not asked on.
-                assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
-                        + " This is Reddit's list only."), NoticeTesting.said());
+                assertEquals(Arrays.asList("The archived comments are left out: Reddit did not answer."),
+                        NoticeTesting.said());
                 assertEquals(1, searches());
             } else {
                 // Where it is off, no answer could have put them on the list. Nothing is said,
@@ -554,8 +554,8 @@ public class ProfileTest {
         // The archive's first answer holds nothing that any answer of Reddit's could put on
         // the list, so the archive is asked on. Its second holds comments that only want
         // Reddit's answer. There it stops, and says what is missing and what can be done.
-        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
-                + " Pull down to refresh and try again."), NoticeTesting.said());
+        assertEquals(Arrays.asList("The archived comments are left out: Reddit did not answer."),
+                NoticeTesting.said());
         assertEquals(2, searches());
     }
 
@@ -580,8 +580,8 @@ public class ProfileTest {
             post("new", "nameless");
             // Off: only what Reddit was heard about. On: also what is not mature on the archive's word.
             assertEquals(shown ? range(0, 3) : range(0, 1), ids(app.scroll(USER)));
-            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived comments."
-                    + " They are left out here."), NoticeTesting.said());
+            assertEquals(Arrays.asList("Some archived comments are left out: Reddit did not answer."),
+                    NoticeTesting.said());
         }
     }
 
@@ -606,8 +606,8 @@ public class ProfileTest {
                 String where = inPlace + (shown ? ", shown" : ", not shown");
                 // Off: only what Reddit was heard about. On: also what is not mature on the archive's word.
                 assertEquals(where, shown ? range(0, 3) : range(0, 1), ids(app.scroll(USER)));
-                assertEquals(where, Arrays.asList("Profile archive: no answer from Reddit about some archived"
-                        + " comments. They are left out here."), NoticeTesting.said());
+                assertEquals(where, Arrays.asList("Some archived comments are left out: Reddit did not answer."),
+                        NoticeTesting.said());
             }
         }
     }
@@ -670,8 +670,8 @@ public class ProfileTest {
             post("odd", "stranger");
             assertEquals(range(0, 1), ids(app.scroll(USER)));
             // One line, and the one that says what can be done about it: trying again may help.
-            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
-                    + " This is Reddit's list only."), NoticeTesting.said());
+            assertEquals(Arrays.asList("The archived comments are left out: Reddit did not answer."),
+                    NoticeTesting.said());
         }
     }
 
@@ -695,8 +695,8 @@ public class ProfileTest {
         archive.posts.add(new JSONObject().put("id", "silent").put("title", "Silent"));
         // Whether Reddit keeps a mature post from this person, only Reddit can say.
         assertEquals(Arrays.asList("c0", "c2"), ids(app.scroll(USER)));
-        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived comments."
-                + " They are left out here."), NoticeTesting.said());
+        assertEquals(Arrays.asList("Some archived comments are left out: Reddit did not answer."),
+                NoticeTesting.said());
 
         // With Reddit's answer, all of them are shown.
         startOver();
@@ -732,8 +732,8 @@ public class ProfileTest {
             post("q3", "stranger");
             post("q4", "stranger");
             assertEquals(shown ? range(0, 4) : range(0, 3), ids(app.scroll(USER)));
-            assertEquals(Arrays.asList("Profile archive: no answer from Reddit about some archived comments."
-                    + " They are left out here."), NoticeTesting.said());
+            assertEquals(Arrays.asList("Some archived comments are left out: Reddit did not answer."),
+                    NoticeTesting.said());
         }
     }
 
@@ -752,8 +752,8 @@ public class ProfileTest {
         next = app.page(USER, next, rows, seen);
         assertNull(next);
         assertEquals(range(0, 99), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
-                + " Pull down to refresh and try again."), NoticeTesting.said());
+        assertEquals(Arrays.asList("The archived comments are left out: Reddit did not answer."),
+                NoticeTesting.said());
         // One question to the archive for each of the two pages, and none after that.
         assertEquals(2, searches());
         // Nothing went to Reddit for the second list page: Reddit's list had ended.
@@ -779,8 +779,8 @@ public class ProfileTest {
         next = app.page(USER, next, rows, seen);
         assertNotNull(next);
         assertEquals(range(0, 50), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: no answer from Reddit about the archived comments."
-                + " Archived items may be missing here."), NoticeTesting.said());
+        assertEquals(Arrays.asList("The archived comments are left out: Reddit did not answer."),
+                NoticeTesting.said());
         // Reddit answers again in time for the third page.
         app.reddit.lookups = "ok";
         next = app.page(USER, next, rows, seen);
@@ -1169,11 +1169,11 @@ public class ProfileTest {
         app.page(USER, null, rows, new HashSet<String>());
         // The page could not wait: it is Reddit's own, and says that there is more to come.
         assertEquals(range(0, 25), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift has not answered yet. A message follows."),
+        assertEquals(Arrays.asList("Arctic Shift has not answered yet. A message follows."),
                 NoticeTesting.said());
         // The search went on without the page, and its answer is announced.
         eventually("the answer is announced", () -> NoticeTesting.said().size() == 2);
-        assertEquals("Profile archive: Arctic Shift has answered. Refresh u/" + USER + ".", NoticeTesting.said().get(1));
+        assertEquals("Arctic Shift answered. Refresh u/" + USER + ".", NoticeTesting.said().get(1));
         assertEquals(1, searches());
         // The next look takes that answer, without asking and without waiting.
         long started = System.nanoTime();
@@ -1207,7 +1207,7 @@ public class ProfileTest {
         List<MiniApp.Row> rows = new ArrayList<>();
         app.page(USER, null, rows, new HashSet<String>());
         assertEquals(range(0, 25), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift has not answered yet. A message follows."),
+        assertEquals(Arrays.asList("Arctic Shift has not answered yet. A message follows."),
                 NoticeTesting.said());
         // Looked at again at once, by somebody with time to wait: the same search, and its answer.
         Profile.archiveNs = TimeUnit.MILLISECONDS.toNanos(10_000);
@@ -1237,10 +1237,10 @@ public class ProfileTest {
         List<MiniApp.Row> rows = new ArrayList<>();
         app.page(USER, null, rows, new HashSet<String>());
         assertEquals(range(0, 25), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift has not answered yet. A message follows."),
+        assertEquals(Arrays.asList("Arctic Shift has not answered yet. A message follows."),
                 NoticeTesting.said());
         eventually("the end of the search is announced", () -> NoticeTesting.said().size() == 2);
-        assertEquals("Profile archive: Arctic Shift is too busy. Try again in a while.", NoticeTesting.said().get(1));
+        assertEquals("Arctic Shift is too busy. Try again in a while.", NoticeTesting.said().get(1));
         // Eight tries, and not one more.
         assertEquals(8, searches());
         Thread.sleep(400);
@@ -1258,8 +1258,8 @@ public class ProfileTest {
         assertNull(app.page(USER, null, rows, new HashSet<String>()));
         assertTrue(rows.isEmpty());
         eventually("the answer is announced", () -> NoticeTesting.said().size() == 2);
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift has not answered yet. A message follows.",
-                "Profile archive: Arctic Shift has nothing more by u/" + USER + "."), NoticeTesting.said());
+        assertEquals(Arrays.asList("Arctic Shift has not answered yet. A message follows.",
+                "Arctic Shift has nothing more by u/" + USER + "."), NoticeTesting.said());
     }
 
     @Test
@@ -1279,7 +1279,7 @@ public class ProfileTest {
         rows.clear();
         app.page(USER, null, rows, new HashSet<String>());
         assertEquals(range(0, 10), ids(rows));
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift has not answered yet. A message follows."),
+        assertEquals(Arrays.asList("Arctic Shift has not answered yet. A message follows."),
                 NoticeTesting.said());
     }
 
@@ -1318,16 +1318,16 @@ public class ProfileTest {
         app.page(USER, null, rows, new HashSet<String>());
         assertEquals(range(0, 25), ids(rows));
         assertEquals(8, searches());
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift is too busy. This is Reddit's list only."),
+        assertEquals(Arrays.asList("Arctic Shift is too busy. This is Reddit's list only."),
                 NoticeTesting.said());
     }
 
     @Test
     public void aQuestionTheArchiveDoesNotTakeIsNotAskedAgain() throws Exception {
         String[][] cases = {
-                {"invalid", "Profile archive: Arctic Shift refused the request. This is Reddit's list only."},
-                {"odd422", "Profile archive: Arctic Shift refused the request. This is Reddit's list only."},
-                {"junk", "Profile archive: Arctic Shift sent no usable answer. This is Reddit's list only."}};
+                {"invalid", "Arctic Shift refused the request. This is Reddit's list only."},
+                {"odd422", "Arctic Shift refused the request. This is Reddit's list only."},
+                {"junk", "Arctic Shift sent a bad answer. This is Reddit's list only."}};
         for (String[] one : cases) {
             startOver();
             for (int i = 0; i < 30; i++) listed(i);
@@ -1348,7 +1348,7 @@ public class ProfileTest {
         archive.mode = "down";
         NoticeTesting.listen();
         app.page(USER, null, new ArrayList<MiniApp.Row>(), new HashSet<String>());
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift has a problem. This is Reddit's list only."),
+        assertEquals(Arrays.asList("Arctic Shift has a problem. This is Reddit's list only."),
                 NoticeTesting.said());
         assertEquals(3, searches());
 
@@ -1358,7 +1358,7 @@ public class ProfileTest {
         ShiftTesting.pointAt("http://127.0.0.1:1");
         NoticeTesting.listen();
         app.page(USER, null, new ArrayList<MiniApp.Row>(), new HashSet<String>());
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift cannot be reached. This is Reddit's list only."),
+        assertEquals(Arrays.asList("Arctic Shift cannot be reached. This is Reddit's list only."),
                 NoticeTesting.said());
 
         // In the middle of a list that Reddit has more of, and at the end of one it has no more of.
@@ -1374,7 +1374,7 @@ public class ProfileTest {
         NoticeTesting.listen();
         next = app.page(USER, next, rows, seen);
         assertNotNull(next);
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift is too busy. Archived items may be missing here."),
+        assertEquals(Arrays.asList("Arctic Shift is too busy. Archived items may be missing."),
                 NoticeTesting.said());
 
         startOver();
@@ -1385,7 +1385,7 @@ public class ProfileTest {
         archive.mode = "timeout";
         NoticeTesting.listen();
         assertNull(app.page(USER, next, rows, seen));
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift is too busy. Pull down to refresh and try again."),
+        assertEquals(Arrays.asList("Arctic Shift is too busy. Pull down to try again."),
                 NoticeTesting.said());
     }
 
@@ -1409,7 +1409,7 @@ public class ProfileTest {
         assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000);
         assertEquals(range(0, 25), ids(rows));
         assertEquals(9, searches());
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift keeps failing. Try again in under a minute."),
+        assertEquals(Arrays.asList("Arctic Shift keeps failing. Try again in under a minute."),
                 NoticeTesting.said());
 
         // After that while it is asked again. If it fails again, it is left alone for twice as long.
@@ -1422,7 +1422,7 @@ public class ProfileTest {
         assertTrue(ArcticShift.pauseLeft() > 115_000 && ArcticShift.pauseLeft() <= 120_000);
         NoticeTesting.listen();
         app.page(USER, null, new ArrayList<MiniApp.Row>(), new HashSet<String>());
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift keeps failing. Try again in about 2 minutes."),
+        assertEquals(Arrays.asList("Arctic Shift keeps failing. Try again in about 2 minutes."),
                 NoticeTesting.said());
         assertEquals(15, searches());
 
@@ -1455,7 +1455,7 @@ public class ProfileTest {
         }
         // Asked once. It said when to come back, and until then it is not asked.
         assertEquals(1, searches());
-        String said = "Profile archive: Arctic Shift asked for a break. Try again in about 2 minutes.";
+        String said = "Arctic Shift asked for a break. Try again in about 2 minutes.";
         assertEquals(Arrays.asList(said, said, said), NoticeTesting.said());
         // A break it asked for is not a failure of its: afterwards it is asked as ever.
         ShiftTesting.pauseOver();
@@ -1478,7 +1478,7 @@ public class ProfileTest {
         assertEquals(range(0, 25), ids(rows));
         // Each break was waited out, and after the third the search was over.
         assertEquals(3, searches());
-        assertEquals(Arrays.asList("Profile archive: Arctic Shift asked for a break. Try again in under a minute."),
+        assertEquals(Arrays.asList("Arctic Shift asked for a break. Try again in under a minute."),
                 NoticeTesting.said());
     }
 

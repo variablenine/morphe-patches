@@ -274,7 +274,7 @@ Each of these is there for a reason that is easy to undo by accident.
     app, the search is given up.
   - A page that runs out of time while the search is still asking is put together without the
     archive and says "... has not answered yet. A message follows." The search goes on. When it
-    is over, a second message says how it ended ("... has answered. Refresh u/NAME.", "... has
+    is over, a second message says how it ended ("... answered. Refresh u/NAME.", "... has
     nothing more by u/NAME.", or the reason and "Try again in a while."), unless a page is
     waiting for that same search again by then: that page shows the answer, or says itself why
     there is none. An answer that came when no page was waiting is kept for three minutes (four
@@ -292,13 +292,22 @@ Each of these is there for a reason that is easy to undo by accident.
   questions by id: after three in a row that were turned down, failed or late, for ten minutes,
   then one try, and on only if that one was answered (`Profile.Breaker`, one for posts and one
   for comments).
-- **A message is short, and it is for somebody who is looking at the app** (`core/Notice.java`).
-  Android shows no more than two lines of a toast of an app that targets Android 12 or later,
-  and how much fits on a line depends on the phone. So a message says what matters first. The
-  same message is not shown twice in half a minute, and another message is not held back by it.
-  A message that is due while the app is not in front of the person, which the end of a search
-  that outlived its page can be, is not shown: Android's number for the importance of the
-  app's process has to be 100 ("foreground") or 200 ("visible").
+- **A message is short, and it is for somebody who is looking at the app** (`net/Messages.java`,
+  `core/Notice.java`). Android shows no more than two lines of a toast of an app that targets
+  Android 12 or later, and cuts off the rest. Its system interface lays the text out
+  (`text_toast.xml`, read as of Android 14): a box of 300 dp at the most (`toast_width`), 16 dp
+  of padding at either side, the app's icon of 24 dp and 10 dp after it, which leaves 234 dp
+  for text of 14 sp. That is 35 to 40 letters a line. The messages of 2.1.0 began with
+  "Profile archive: ", and laid out like that only the two shortest of them were shown whole.
+  Now a message is one or two short sentences without the patch's name, and `MessagesTest` lays
+  every one of them out with Android's letters, in that width and in one a tenth narrower
+  (most still fit where letters are a fifth wider). A new message belongs in that test. What a
+  phone's maker changed about the layout, and text that is set larger, are not covered.
+
+  The same message is not shown twice in half a minute, and another message is not held back
+  by it. A message that is due while the app is not in front of the person, which the end of a
+  search that outlived its page can be, is not shown: Android's number for the importance of
+  the app's process has to be 100 ("foreground") or 200 ("visible").
 - **The archive is never asked about the person's own profile** (`core/Own.java`). Its operator
   sees the name asked about and the network address of whoever asks, and for a person's own
   profile that pair says whose address it is. A profile is the person's own if its name is that of
@@ -465,7 +474,7 @@ package names, and anything that adds an interceptor or changes `OkHttpClient.Bu
 | The reading code is still recognised; the other names the extension sends and looks for exist in the app; the ids of the two questions by id are still the app's | `ProfileArchiveRealAppTest`, only with an app file: `-Parchive.redditApk=<base.apk>` |
 | The pages the patch writes are right in every other respect (types, the spelling of a time, numbers that fit) | The extension's tests, by what was learned from Reddit 2026.40.0. For a new version, see "Trying the app's own reading code" below. |
 | Arctic Shift answers as it did | Nothing while patching or in a test. `shift/ArcticShift.java` takes an answer only if it is a list under `data`. "Too busy" is asked again, everything else ends the search, and the message names which kind of failure it was (see "When it fails"). Then the lists are Reddit's alone. How the archive answered on 2026-12-12 is under "What it holds itself to". |
-| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time. Without an answer about the posts it then adds nothing where mature content is off, and only what the archive knows as not mature where it is on, and its message says "no answer from Reddit about the archived ...". Where rows are added, their notes rest on the archive's word, and say so. |
+| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time. Without an answer about the posts it then adds nothing where mature content is off, and only what the archive knows as not mature where it is on, and its message says "The archived posts are left out: Reddit did not answer." (or "Some archived ..."). Where rows are added, their notes rest on the archive's word, and say so. |
 | The app has one method that says whether mature content is shown, in a class whose constructors can be made to report | `ViewerHook.kt`, while patching: it looks for a method that takes nothing, returns yes or no, names the stored setting `nsfw_over18_enabled` and calls `AccountPreferences.getOver18()`. None, or more than one, or a class that cannot be changed safely (seven checks in `settingsKeeper()`, such as a constructor that catches errors or reuses the register of the new object): the patch refuses the app, and the message says which. |
 | That method is the one the app's screens go by | Read from Reddit 2026.40.0. Found by the same shape in 2026.10.0, 2026.24.0, 2026.37.0 and 2026.49.0 (`b.j()`, `b.i()`, `c.j()`, `c.k()` of `com.reddit.account.repository`). Not checked while patching beyond the shape. `scripts/dex-diff.py --keeper` shows in a patched app which method is asked and whether another patch has changed it. |
 | Reddit says `UnavailablePost` for a post it keeps from the person who asks, and names the `isNsfw` of a post's community or profile with it | Read from the text of the app's `PostsByIds` question in 2026.40.0. `ProfileArchiveRealAppTest` checks that the app still has the names. What the servers do: see "Never seen". |
@@ -511,8 +520,8 @@ patch lose it with the next Reddit version.
   no more: `IllegalStateException` (no keeper has reported, or the app has thrown the last one
   away), `NoSuchMethodException` (the keeper has no method of that name that takes nothing and
   returns yes or no), or `InvocationTargetException` (the app's own method failed).
-- **"no answer from Reddit about the archived posts" (or comments) on every profile.** Reddit does
-  not answer `PostsByIds` the way the patch sends it. Compare what the patch sends
+- **"The archived posts are left out: Reddit did not answer." (or comments) on every profile.**
+  Reddit does not answer `PostsByIds` the way the patch sends it. Compare what the patch sends
   (`Posts.lookupVariables`, `Posts.lookupId`) with the app's own question, as for the "ids of the
   questions by id" below. Until that is fixed the patch adds nothing for people who have mature
   content off, which is what rule 9 asks for.
@@ -542,7 +551,7 @@ patch lose it with the next Reddit version.
   posts still says whose profile it is: that is expected in a clone installed next to the
   original app (see "Next to the official patches").
 - **Arctic Shift changed or is gone.** Nothing shows while patching or in a test. People see a
-  message on every profile, and its words say where to look (`Profile.reason`):
+  message on every profile, and its words say where to look (`Messages.reason`):
   - "Arctic Shift is too busy": eight tries in a row got the archive's "Timeout. Maybe slow down
     a bit". On 2026-12-12 the fourth try at the latest was answered. If this comes often, the
     archive is under more load than it was, or it has begun to mean those words: measure again,
@@ -555,7 +564,7 @@ patch lose it with the next Reddit version.
     the request the way `ArcticShift.once` builds it, and its answer says what it objects to.
     403 means the archive or Cloudflare turns the patch's client away. 404 means the address
     is gone.
-  - "Arctic Shift sent no usable answer": status 200 without a list under `data`, or more than
+  - "Arctic Shift sent a bad answer": status 200 without a list under `data`, or more than
     4 MB even for 25 things.
   - "Arctic Shift asked for a break": status 429 with more than 30 s to wait.
   - "Arctic Shift keeps failing": three searches in a row ended in one of the ways above, and
@@ -652,9 +661,11 @@ one by one, so they all stand.
   did in 2.1.0 as well). No limit was found in the network code of 2026.40.0 that would end the
   call earlier: the client that asks Reddit's questions sets no time for a whole call. What the
   screens above it do was not read.
-- How much of a message a phone shows, and what Android says about the app's process when it is
-  in a split screen or a small floating window. The tests run on the simulated Android, which
-  shows a message without measuring it.
+- A message on a phone. The tests lay each one out with the simulated Android's letters in the
+  space that Android's own layout leaves (see "What it holds itself to"). Whether a phone's
+  maker changed that layout was not looked at.
+- What Android says about the app's process when the app is in a split screen or in a small
+  floating window. On that depends whether a message is shown there.
 
 ## Local building without a GitHub token
 

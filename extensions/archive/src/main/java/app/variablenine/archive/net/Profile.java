@@ -252,13 +252,11 @@ final class Profile {
             ArcticShift.Page page = search.page();
             if (page != null) {
                 // The answer is kept for a while: the page takes it when it is loaded again.
-                Notice.show(page.things.isEmpty()
-                        ? "Profile archive: Arctic Shift has nothing more by u/" + user + "."
-                        : "Profile archive: Arctic Shift has answered. Refresh u/" + user + ".");
+                Notice.show(page.things.isEmpty() ? Messages.nothingMore(user) : Messages.answered(user));
                 return;
             }
             ArcticShift.Trouble trouble = search.trouble();
-            if (trouble != ArcticShift.Trouble.GIVEN_UP) Notice.show(reason(trouble) + " Try again in a while.");
+            if (trouble != ArcticShift.Trouble.GIVEN_UP) Notice.show(Messages.later(trouble));
         }
     }
 
@@ -542,39 +540,29 @@ final class Profile {
         // The archive had rows for this page, and every one of them is kept from this person.
         boolean allKeptBack = !unanswered && keptBack > 0 && (result == null || result.added == 0);
         if (allKeptBack) {
-            Notice.show("Profile archive: Reddit does not show some archived " + what + " to your account.");
+            Notice.show(Messages.keptBack(what));
         } else if (someUnanswered && result != null) {
-            Notice.show("Profile archive: no answer from Reddit about some archived " + what
-                    + ". They are left out here.");
+            Notice.show(Messages.someLeftOut(what));
         }
 
         if (result == null) {
             // An empty page that claims to have a next one is never made here: at the top
             // of a list the app would wait on it for good, further down it would ask on and on.
-            String why = null;
-            // A message that is whole as it is: it says itself what to do next.
-            boolean whole = false;
+            // So where nothing was promised yet, the list stays Reddit's own, from this page
+            // to its end. After the end of Reddit's list it ends here. In between, Reddit's
+            // rows go on.
+            Messages.Place place = plan.first && (nothing || state == plan.state) ? Messages.Place.TOP
+                    : state.liveDone ? Messages.Place.END : Messages.Place.BETWEEN;
             if (unanswered) {
-                why = "Profile archive: no answer from Reddit about the archived " + what + ".";
+                Notice.show(Messages.allLeftOut(what));
             } else if (!nothing && sorted && !allKeptBack) {
                 // The archive gave no answer, or none yet.
-                why = waited(asked);
-                if (why == null) {
-                    why = reason(asked.search.trouble());
-                } else {
-                    whole = true;
-                }
+                Notice.show(said(asked, place));
             }
-            // Nothing was promised yet: the list stays Reddit's own, from this page to its end.
-            if (plan.first && (nothing || state == plan.state)) {
-                if (why != null) Notice.show(whole ? why : why + " This is Reddit's list only.");
-                return null;
-            }
-            if (state.liveDone) {
-                if (why != null) Notice.show(whole ? why : why + " Pull down to refresh and try again.");
+            if (place == Messages.Place.TOP) return null;
+            if (place == Messages.Place.END) {
                 return state == plan.state ? null : feed.write(page, ended(), new Notes());
             }
-            if (why != null) Notice.show(whole ? why : why + " Archived items may be missing here.");
             result = Merger.withoutArchive(state, entries, hasNext, page.next);
         }
         if (feed.posts()) {
@@ -895,62 +883,16 @@ final class Profile {
         return search.page();
     }
 
-    /**
-     * What to say about a search that is not over, or that was stopped or never begun
-     * because the archive is not asked now. Such a message is whole as it is.
-     *
-     * @return null if the archive was asked and the search ended without an answer:
-     *         then {@link #reason} says why
-     */
-    private static String waited(Waiting waiting) {
-        if (waiting.promised) return "Profile archive: Arctic Shift has not answered yet. A message follows.";
+    /** What to say about a search that left a page without the archive's answer. */
+    private static String said(Waiting waiting, Messages.Place place) {
+        // The search is still asking, and word of how it ends will follow.
+        if (waiting.promised) return Messages.FOLLOWS;
         ArcticShift.Trouble trouble = waiting.search.trouble();
+        // The archive is not asked now. When it will be again says more than where the page is.
         if (trouble == ArcticShift.Trouble.PAUSED || trouble == ArcticShift.Trouble.RESTING) {
-            return reason(trouble) + " Try again in " + soon(ArcticShift.pauseLeft()) + ".";
+            return Messages.notNow(trouble, ArcticShift.pauseLeft());
         }
-        return null;
-    }
-
-    /**
-     * About how long, in words that stay the same for a while. A message that named the
-     * seconds would be a new one each time, and would be shown each time.
-     */
-    private static String soon(long ms) {
-        long minutes = (ms + 59_999) / 60_000;
-        return minutes <= 1 ? "under a minute" : "about " + minutes + " minutes";
-    }
-
-    /** Why the archive gave no answer, in as few words as will do: see {@link Notice}. */
-    private static String reason(ArcticShift.Trouble trouble) {
-        String what = "could not be asked";
-        if (trouble != null) {
-            switch (trouble) {
-                case BUSY:
-                    what = "is too busy";
-                    break;
-                case DOWN:
-                    what = "has a problem";
-                    break;
-                case UNREACHABLE:
-                    what = "cannot be reached";
-                    break;
-                case REFUSED:
-                    what = "refused the request";
-                    break;
-                case UNREADABLE:
-                    what = "sent no usable answer";
-                    break;
-                case RESTING:
-                    what = "asked for a break";
-                    break;
-                case PAUSED:
-                    what = "keeps failing";
-                    break;
-                default:
-                    break;
-            }
-        }
-        return "Profile archive: Arctic Shift " + what + ".";
+        return Messages.noAnswer(trouble, place);
     }
 
     /**

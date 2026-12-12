@@ -63,15 +63,15 @@ public class OnAndroidNoticeTest {
     @Test
     public void aMessageIsShownForTheLongerOfAndroidsTwoTimes() {
         importance(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
-        show("Profile archive: one.");
+        show("One thing.");
         assertEquals(1, ShadowToast.shownToastCount());
-        assertEquals("Profile archive: one.", ShadowToast.getTextOfLatestToast());
+        assertEquals("One thing.", ShadowToast.getTextOfLatestToast());
         assertEquals(Toast.LENGTH_LONG, ShadowToast.getLatestToast().getDuration());
     }
 
     @Test
     public void anAppThatAndroidSaysNothingAboutIsTakenToBeInFront() {
-        show("Profile archive: one.");
+        show("One thing.");
         assertEquals(1, ShadowToast.shownToastCount());
     }
 
@@ -86,22 +86,22 @@ public class OnAndroidNoticeTest {
         };
         for (int importance : elsewhere) {
             importance(importance);
-            show("Profile archive: one.");
+            show("One thing.");
         }
         assertEquals(0, ShadowToast.shownToastCount());
         // What was not shown does not count as shown a moment ago: back in the app, it is shown.
         importance(ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE);
-        show("Profile archive: one.");
+        show("One thing.");
         assertEquals(1, ShadowToast.shownToastCount());
     }
 
     @Test
     public void theSameMessageIsShownOnceAndAnotherOneBesideIt() {
         importance(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
-        show("Profile archive: one.");
-        show("Profile archive: one.");
-        show("Profile archive: two.");
+        show("One thing.");
+        show("One thing.");
+        show("Another thing.");
         assertEquals(2, ShadowToast.shownToastCount());
-        assertEquals("Profile archive: two.", ShadowToast.getTextOfLatestToast());
+        assertEquals("Another thing.", ShadowToast.getTextOfLatestToast());
     }
 }

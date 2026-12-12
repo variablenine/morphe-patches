@@ -14,10 +14,11 @@ import java.util.Map;
  * list itself: that the archive did not answer, so that what they are looking at is
  * Reddit's list and not the whole story, or that it has answered after all.
  *
- * <p>Android cuts such a message off after two lines, which on a phone is somewhere
- * between sixty and ninety letters. So a message says what matters first, and says it
- * in as few words as will do. And a message is for somebody who is looking at the app:
- * one that comes when the app is not on the screen is not shown.</p>
+ * <p>Android shows two lines of such a message and cuts off the rest, which in its own
+ * layout leaves room for some seventy letters. So a message is said in as few words as
+ * will do: whoever writes one has it measured, see {@code Messages} in the package
+ * {@code net}. And a message is for somebody who is looking at the app: one that comes
+ * when the app is not on the screen is not shown.</p>
  */
 public final class Notice {
 
