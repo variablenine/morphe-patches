@@ -5,7 +5,9 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.TimeUnit;
 
 import mockwebserver3.Dispatcher;
@@ -15,7 +17,7 @@ import mockwebserver3.RecordedRequest;
 import okhttp3.Headers;
 import okhttp3.HttpUrl;
 
-/** Stands in for Arctic Shift, and answers the way Arctic Shift was seen to answer on 2026-12-09. */
+/** Stands in for Arctic Shift, and answers the way Arctic Shift was seen to answer on 2026-12-09 and 2026-12-12. */
 final class FakeArchive extends Dispatcher implements AutoCloseable {
 
     final MockWebServer server = new MockWebServer();
@@ -23,8 +25,16 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
     final List<JSONObject> comments = new ArrayList<>();
     final List<JSONObject> posts = new ArrayList<>();
 
-    /** "ok", "down" (status 500), "busy" (status 429), "timeout" (status 422 with the archive's message), "junk" */
+    /**
+     * "ok"; "down" (status 500); "busy" (status 429); "timeout" (status 422 with the words
+     * of an archive that is too busy, which is what the real one sent for about every
+     * second question); "timeout200" (the same words sent as a success); "invalid" (status
+     * 400, as the real one answers a number that is none); "odd422" (status 422 with other
+     * words); "junk"; "huge" (more than is taken in at once, unless few things are asked for)
+     */
     volatile String mode = "ok";
+    /** How the next requests are answered, one entry each, before {@link #mode} counts again. */
+    final Deque<String> first = new ConcurrentLinkedDeque<>();
     /** How long the archive takes to answer. */
     volatile long delayMs;
     /** Seconds the archive names with a 429. */
@@ -35,6 +45,16 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
     volatile boolean anyAuthor;
     /** The archive answers this many requests and fails after that (status 500). Negative: no such limit. */
     volatile int failAfter = -1;
+
+    /** What a busy archive says, word for word. */
+    private static final String TIMEOUT = "{\"data\":null,\"error\":\"Timeout. Maybe slow down a bit\"}";
+    private static final String KILOBYTE;
+
+    static {
+        StringBuilder x = new StringBuilder();
+        for (int i = 0; i < 1_024; i++) x.append('x');
+        KILOBYTE = x.toString();
+    }
 
     final List<HttpUrl> asked = Collections.synchronizedList(new ArrayList<HttpUrl>());
     final List<Headers> headers = Collections.synchronizedList(new ArrayList<Headers>());
@@ -89,6 +109,8 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
                     .addHeader("Content-Type", "application/json; charset=utf-8");
             if (delayMs > 0) response.headersDelay(delayMs, TimeUnit.MILLISECONDS);
 
+            String mode = first.poll();
+            if (mode == null) mode = this.mode;
             boolean busy = mode.equals("busy");
             synchronized (this) {
                 if (busyFirst > 0) {
@@ -100,16 +122,29 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
                 return response.code(429).addHeader("X-RateLimit-Reset", String.valueOf(resetSeconds))
                         .body("Too many requests").build();
             }
+            // The real archive names the seconds to the end of its minute with every answer.
+            response.addHeader("X-RateLimit-Reset", "37");
             if (mode.equals("down")) return response.code(500).body("oops").build();
             if (failAfter >= 0 && asked.size() > failAfter) return response.code(500).body("oops").build();
-            if (mode.equals("timeout")) {
-                return response.code(422).body("{\"data\":null,\"error\":\"Timeout. Maybe slow down a bit\"}").build();
+            if (mode.equals("timeout")) return response.code(422).body(TIMEOUT).build();
+            if (mode.equals("timeout200")) return response.code(200).body(TIMEOUT).build();
+            if (mode.equals("invalid")) {
+                return response.code(400).body("{\"data\":null,\"error\":\"'limit' must be a number\"}").build();
+            }
+            if (mode.equals("odd422")) {
+                return response.code(422).body("{\"data\":null,\"error\":\"That is not something to ask\"}").build();
             }
             if (mode.equals("junk")) return response.code(200).body("<html>not what was asked for</html>").build();
 
             String path = url.encodedPath();
             if (path.equals("/api/comments/search") || path.equals("/api/posts/search")) {
-                return response.code(200).body(search(url, path.contains("posts") ? posts : comments)).build();
+                String found = search(url, path.contains("posts") ? posts : comments);
+                if (mode.equals("huge") && Integer.parseInt(url.queryParameter("limit")) > 25) {
+                    StringBuilder much = new StringBuilder(found.substring(0, found.length() - 1)).append(",\"more\":\"");
+                    for (int i = 0; i < 4_300; i++) much.append(KILOBYTE);
+                    found = much.append("\"}").toString();
+                }
+                return response.code(200).body(found).build();
             }
             if (path.equals("/api/posts/ids")) return response.code(200).body(ids(url)).build();
             return response.code(404).body("{\"error\":\"no such thing\"}").build();

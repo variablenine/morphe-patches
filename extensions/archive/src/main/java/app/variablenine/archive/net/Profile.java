@@ -49,12 +49,23 @@ import okhttp3.ResponseBody;
  */
 final class Profile {
 
-    /** How long a page waits for the archive. The archive's own time limits are a little longer. */
+    /**
+     * How long a page that has rows of Reddit's waits for the archive. The archive often
+     * has to be asked more than once: see {@link ArcticShift.Search}. This is time for
+     * three tries as a rule. A search that takes longer goes on without the page.
+     */
     private static final long ARCHIVE_NS = TimeUnit.MILLISECONDS.toNanos(7_000);
+    /**
+     * How long a page waits that has nothing of Reddit's to show: the first page of a
+     * hidden profile, or a page past the end of Reddit's list. Whoever looks at it is
+     * looking at an empty screen either way, and the archive is all there is to wait for.
+     */
+    private static final long ALONE_NS = TimeUnit.MILLISECONDS.toNanos(15_000);
     /** How long a page then waits for what is asked about the rows that were added. */
     private static final long DETAILS_NS = TimeUnit.MILLISECONDS.toNanos(3_000);
-    /** The two waits above. Tests make them shorter. */
+    /** The three waits above. Tests make them shorter. */
     static volatile long archiveNs = ARCHIVE_NS;
+    static volatile long aloneNs = ALONE_NS;
     static volatile long detailsNs = DETAILS_NS;
     /**
      * Things Reddit is asked about in one question. The app itself asks about the posts
@@ -62,12 +73,6 @@ final class Profile {
      */
     private static final int LOOKUP_AT_ONCE = 35;
     private static final long SLICE_NS = TimeUnit.MILLISECONDS.toNanos(100);
-    /**
-     * When the archive says "not now, try in so many seconds" in the middle of a list,
-     * the page waits that long once, up to this. The alternative is a list that ends
-     * early, and it would end early at the same place on every new try.
-     */
-    private static final long PATIENCE_MS = 30_000;
     /** How often a page that turned out empty is merged once more before it is given up. */
     private static final int EXTRA_ROUNDS = 3;
 
@@ -120,6 +125,7 @@ final class Profile {
         COMMENT_LOOKUPS.worked();
         POST_LOOKUPS.worked();
         archiveNs = ARCHIVE_NS;
+        aloneNs = ALONE_NS;
         detailsNs = DETAILS_NS;
     }
 
@@ -137,11 +143,13 @@ final class Profile {
      * comments needs seven threads at the most: one for the archive, three for the
      * questions to Reddit about the comments, and three for the ones about the posts
      * they are under. A page of posts needs four. The app can load the two lists of a
-     * profile at the same time. Work for which no thread is free is not done, and the
-     * page is put together without it.
+     * profile at the same time, and a search of the archive that a page stopped waiting
+     * for keeps its thread until it is over, which is the better part of a minute at the
+     * most. Work for which no thread is free is not done, and the page is put together
+     * without it.
      */
     private static final class Pool {
-        static final ExecutorService THREADS = new ThreadPoolExecutor(0, 12, 30, TimeUnit.SECONDS,
+        static final ExecutorService THREADS = new ThreadPoolExecutor(0, 16, 30, TimeUnit.SECONDS,
                 new SynchronousQueue<Runnable>(), new ThreadFactory() {
             @Override
             public Thread newThread(Runnable work) {
@@ -182,10 +190,6 @@ final class Profile {
         /** Gives the request up, wherever it has got to. */
         abstract void stop();
 
-        /** The answer did not come in the time the page could wait for it. */
-        void late() {
-        }
-
         /** Gives up what is not answered yet. */
         final void cancel() {
             Future<T> f = future;
@@ -193,7 +197,7 @@ final class Profile {
         }
     }
 
-    /** The archive is being asked. */
+    /** The archive is being asked about the posts that comments are under. */
     private static final class OfArchive<T> extends Asking<T> {
         final ArcticShift.Call call = new ArcticShift.Call();
 
@@ -203,10 +207,58 @@ final class Profile {
             Future<T> f = future;
             if (f != null) f.cancel(true);
         }
+    }
+
+    /** A search of the archive, and a page that waits for its answer. */
+    private static final class Waiting {
+        final ArcticShift.Search search;
+        /** The page does not wait any more. */
+        private boolean left;
+        /** The page gave up waiting while the search went on, and said that word will follow. */
+        boolean promised;
+
+        Waiting(ArcticShift.Search search) {
+            this.search = search;
+        }
+
+        /** The page has what it waited for, or does not want it any more. */
+        void leave() {
+            if (left) return;
+            left = true;
+            search.leave();
+        }
+
+        /** The page cannot wait any longer. If the search is still on its way, word follows when it is over. */
+        void leaveLate(ArcticShift.Late then) {
+            if (left) return;
+            left = true;
+            promised = search.leaveLate(then);
+        }
+    }
+
+    /**
+     * Says how a search ended that a page could not wait for. The page said that word
+     * would follow, and this is the word.
+     */
+    private static final class Word implements ArcticShift.Late {
+        private final String user;
+
+        Word(String user) {
+            this.user = user;
+        }
 
         @Override
-        void late() {
-            ArcticShift.tooSlow(call);
+        public void over(ArcticShift.Search search) {
+            ArcticShift.Page page = search.page();
+            if (page != null) {
+                // The answer is kept for a while: the page takes it when it is loaded again.
+                Notice.show(page.things.isEmpty()
+                        ? "Profile archive: Arctic Shift has nothing more by u/" + user + "."
+                        : "Profile archive: Arctic Shift has answered. Refresh u/" + user + ".");
+                return;
+            }
+            ArcticShift.Trouble trouble = search.trouble();
+            if (trouble != ArcticShift.Trouble.GIVEN_UP) Notice.show(reason(trouble) + " Try again in a while.");
         }
     }
 
@@ -338,8 +390,8 @@ final class Profile {
         if (plan.state == null) return fresh(request, plan, null);
 
         // The archive and Reddit are asked at the same time.
-        Asking<ArcticShift.Page> archive = search(plan, plan.state.before);
-        long deadline = System.nanoTime() + archiveNs;
+        long started = System.nanoTime();
+        Waiting archive = search(plan, plan.state.before);
 
         Response live = null;
         String text = null;
@@ -348,11 +400,11 @@ final class Profile {
             try {
                 live = chain.proceed(plan.live);
             } catch (Throwable t) {
-                cancel(archive);
+                archive.leave();
                 throw t;
             }
             if (!live.isSuccessful() || isMultipart(live)) {
-                cancel(archive);
+                archive.leave();
                 return live;
             }
             try {
@@ -360,10 +412,10 @@ final class Profile {
                 type = body.contentType();
                 text = body.string();
             } catch (IOException e) {
-                cancel(archive);
+                archive.leave();
                 throw e;
             } catch (RuntimeException e) {
-                cancel(archive);
+                archive.leave();
                 throw new IOException("unreadable response");
             } finally {
                 // Reading closes what is read from, not the response. Left open, it would
@@ -380,13 +432,13 @@ final class Profile {
         String out = null;
         boolean canceled = false;
         try {
-            out = merge(plan, chain, text, archive, deadline);
+            out = merge(plan, chain, text, archive, started);
         } catch (Canceled e) {
             canceled = true;
         } catch (Throwable t) {
             Log.w("page not merged", t);
         } finally {
-            cancel(archive);
+            archive.leave();
         }
         if (canceled) throw new IOException("Canceled");
 
@@ -413,11 +465,13 @@ final class Profile {
     }
 
     /**
-     * @param text Reddit's answer. Null: Reddit was not asked.
+     * @param text    Reddit's answer. Null: Reddit was not asked.
+     * @param archive the search of the archive that was begun together with the request to Reddit
+     * @param started when that was
      * @return the answer for the app. Null: Reddit's answer as it is, or without one, the end of the list.
      */
     private static String merge(Plan plan, Interceptor.Chain chain, String text,
-                                Asking<ArcticShift.Page> archive, long deadline) throws Exception {
+                                Waiting archive, long started) throws Exception {
         Feed feed = plan.feed;
         Page page = text == null ? feed.none() : feed.read(text);
         if (page == null) return null;
@@ -426,8 +480,9 @@ final class Profile {
         List<Merger.Live<String>> entries = page.entries;
         boolean hasNext = page.hasNext;
 
-        ArcticShift.Page answer = await(archive, deadline, chain);
-        if (answer == null && !plan.first) answer = oncePatiently(plan, state.before, chain);
+        // The search that was asked last, which is the one that says why there is no answer.
+        Waiting asked = archive;
+        ArcticShift.Page answer = await(archive, started + (bare(entries) ? aloneNs : archiveNs), chain, plan);
 
         Merger.Result<String, Thing> result = null;
         Notes notes = new Notes();
@@ -475,7 +530,12 @@ final class Profile {
                 entries = Collections.emptyList();
                 hasNext = false;
             }
-            answer = await(search(plan, state.before), System.nanoTime() + archiveNs, chain);
+            asked = search(plan, state.before);
+            try {
+                answer = await(asked, System.nanoTime() + archiveNs, chain, plan);
+            } finally {
+                asked.leave();
+            }
         }
 
         String what = feed.posts() ? "posts" : "comments";
@@ -491,18 +551,30 @@ final class Profile {
         if (result == null) {
             // An empty page that claims to have a next one is never made here: at the top
             // of a list the app would wait on it for good, further down it would ask on and on.
-            String why = unanswered ? "Profile archive: no answer from Reddit about the archived " + what + "."
-                    : nothing || !sorted || allKeptBack ? null : "Profile archive: no answer from Arctic Shift.";
+            String why = null;
+            // A message that is whole as it is: it says itself what to do next.
+            boolean whole = false;
+            if (unanswered) {
+                why = "Profile archive: no answer from Reddit about the archived " + what + ".";
+            } else if (!nothing && sorted && !allKeptBack) {
+                // The archive gave no answer, or none yet.
+                why = waited(asked);
+                if (why == null) {
+                    why = reason(asked.search.trouble());
+                } else {
+                    whole = true;
+                }
+            }
             // Nothing was promised yet: the list stays Reddit's own, from this page to its end.
             if (plan.first && (nothing || state == plan.state)) {
-                if (why != null) Notice.show(why + " This is Reddit's list only.");
+                if (why != null) Notice.show(whole ? why : why + " This is Reddit's list only.");
                 return null;
             }
             if (state.liveDone) {
-                if (why != null) Notice.show(why + " Pull down to refresh and try again.");
+                if (why != null) Notice.show(whole ? why : why + " Pull down to refresh and try again.");
                 return state == plan.state ? null : feed.write(page, ended(), new Notes());
             }
-            if (why != null) Notice.show(why + " Archived items may be missing here.");
+            if (why != null) Notice.show(whole ? why : why + " Archived items may be missing here.");
             result = Merger.withoutArchive(state, entries, hasNext, page.next);
         }
         if (feed.posts()) {
@@ -513,6 +585,18 @@ final class Profile {
             Hydration.remember(ids);
         }
         return feed.write(page, result, notes);
+    }
+
+    /**
+     * Whether Reddit's page has nothing of the person's on it: no post and no comment. The
+     * line that says a person keeps their posts hidden is an entry of the page, and so is
+     * an advertisement. Neither is anything to look at while the archive is waited for.
+     */
+    private static boolean bare(List<Merger.Live<String>> entries) {
+        for (Merger.Live<String> entry : entries) {
+            if (entry.id != null) return false;
+        }
+        return true;
     }
 
     /** What {@link #describe} took out of a page. */
@@ -758,36 +842,122 @@ final class Profile {
         }
     }
 
-    private static Asking<ArcticShift.Page> search(final Plan plan, final long notNewerThan) {
-        return ask(new Work<ArcticShift.Page>() {
-            @Override
-            public ArcticShift.Page run(ArcticShift.Call call) throws Exception {
-                return ArcticShift.search(call, plan.feed.posts(), plan.user, notNewerThan);
-            }
-        });
-    }
-
-    /** Waits out a short "not now" of the archive and asks once more. */
-    private static ArcticShift.Page oncePatiently(Plan plan, long notNewerThan, Interceptor.Chain chain)
-            throws Canceled {
-        long wait = ArcticShift.pauseLeft();
-        if (wait <= 0 || wait > PATIENCE_MS) return null;
-        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait + 250);
-        while (true) {
-            if (chain.call().isCanceled()) throw new Canceled();
-            long left = until - System.nanoTime();
-            if (left <= 0) break;
+    /**
+     * Begins a search of the archive for a page that waits for it from now on. It may be
+     * one that is on its way for another page already, or one whose answer came too late
+     * for the page that asked first, or one that is over before it began because the
+     * archive is not asked now.
+     */
+    private static Waiting search(Plan plan, long notNewerThan) {
+        final ArcticShift.Search search = ArcticShift.search(plan.feed.posts(), plan.user, notNewerThan);
+        if (search.claim()) {
             try {
-                TimeUnit.NANOSECONDS.sleep(Math.min(left, SLICE_NS));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return null;
+                Pool.THREADS.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        search.run();
+                    }
+                });
+            } catch (Throwable t) {
+                // No thread is free.
+                search.abandon();
             }
         }
-        return await(search(plan, notNewerThan), System.nanoTime() + archiveNs, chain);
+        return new Waiting(search);
     }
 
-    /** @return null if the archive is being left alone, or too much is being asked of it already */
+    /**
+     * Waits for the answer of a search. If none comes in time and the search is still on
+     * its way, it goes on without the page, and whoever is looking is told how it ended.
+     *
+     * @return the answer, or null if there is none in time
+     */
+    private static ArcticShift.Page await(Waiting waiting, long deadline, Interceptor.Chain chain, Plan plan)
+            throws Canceled {
+        ArcticShift.Search search = waiting.search;
+        try {
+            while (!search.isDone()) {
+                if (chain.call().isCanceled()) throw new Canceled();
+                long left = deadline - System.nanoTime();
+                if (left <= 0) break;
+                search.await(Math.min(left, SLICE_NS));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            waiting.leave();
+            return null;
+        }
+        // An answer that is there is taken, however late it is looked at: the time may
+        // have been used up by something else the page waited for.
+        if (!search.isDone()) waiting.leaveLate(new Word(plan.user));
+        if (waiting.promised) return null;
+        waiting.leave();
+        return search.page();
+    }
+
+    /**
+     * What to say about a search that is not over, or that was stopped or never begun
+     * because the archive is not asked now. Such a message is whole as it is.
+     *
+     * @return null if the archive was asked and the search ended without an answer:
+     *         then {@link #reason} says why
+     */
+    private static String waited(Waiting waiting) {
+        if (waiting.promised) return "Profile archive: Arctic Shift has not answered yet. A message follows.";
+        ArcticShift.Trouble trouble = waiting.search.trouble();
+        if (trouble == ArcticShift.Trouble.PAUSED || trouble == ArcticShift.Trouble.RESTING) {
+            return reason(trouble) + " Try again in " + soon(ArcticShift.pauseLeft()) + ".";
+        }
+        return null;
+    }
+
+    /**
+     * About how long, in words that stay the same for a while. A message that named the
+     * seconds would be a new one each time, and would be shown each time.
+     */
+    private static String soon(long ms) {
+        long minutes = (ms + 59_999) / 60_000;
+        return minutes <= 1 ? "under a minute" : "about " + minutes + " minutes";
+    }
+
+    /** Why the archive gave no answer, in as few words as will do: see {@link Notice}. */
+    private static String reason(ArcticShift.Trouble trouble) {
+        String what = "could not be asked";
+        if (trouble != null) {
+            switch (trouble) {
+                case BUSY:
+                    what = "is too busy";
+                    break;
+                case DOWN:
+                    what = "has a problem";
+                    break;
+                case UNREACHABLE:
+                    what = "cannot be reached";
+                    break;
+                case REFUSED:
+                    what = "refused the request";
+                    break;
+                case UNREADABLE:
+                    what = "sent no usable answer";
+                    break;
+                case RESTING:
+                    what = "asked for a break";
+                    break;
+                case PAUSED:
+                    what = "keeps failing";
+                    break;
+                default:
+                    break;
+            }
+        }
+        return "Profile archive: Arctic Shift " + what + ".";
+    }
+
+    /**
+     * Asks the archive about the posts that comments are under.
+     *
+     * @return null if the archive is being left alone, or too much is being asked of it already
+     */
     private static <T> Asking<T> ask(final Work<T> work) {
         try {
             if (!ArcticShift.available()) return null;
@@ -819,7 +989,6 @@ final class Profile {
                     // An answer that is there is taken, however late it is looked at: the
                     // time may have been used up by something else the page waited for.
                     if (asking.future.isDone()) return asking.future.get();
-                    asking.late();
                     return null;
                 }
                 try {

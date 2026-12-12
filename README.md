@@ -187,14 +187,30 @@ what happened in between (taken down and put back, say) was seen by nobody.
     March 2027. What is in the archive by then should stay. Whether anything new will come in after
     that, its maintainer does not know yet.
 
-  A page waits up to seven seconds for the archive. Without an answer at the top of a list, the
-  list is Reddit's alone to its end, and a short message says so. Further down a list the archive
-  has added to, a pause of up to half a minute that the archive asks for is waited out once. If
-  there is still no answer, the list goes on with Reddit's rows and the message says that archived
-  items may be missing there, or, where Reddit's own list has ended, it ends there and the message
-  says to refresh. After two requests in a row that failed or took too long, the archive is left
-  alone for a minute, and for twice as long after each further one, up to ten minutes. Messages
-  come at most once in half a minute.
+  The archive is also busy. Asked in December 2026, it turned about every second question away
+  within a second ("Timeout. Maybe slow down a bit") and answered the same question a moment
+  later. So the patch asks again when that happens, a little later each time and up to eight
+  times. That takes half a minute or so when every try is turned away, and no try begins later
+  than three quarters of a minute after the first. Version 2.1.0 asked once and then left the
+  archive alone, which is why it showed "no answer from Arctic Shift" on most profiles.
+
+  A page that has posts or comments of Reddit's to show waits up to seven seconds for the
+  archive. A page that has nothing else to show (a profile that hides everything, or a list past
+  the end of Reddit's own) waits up to fifteen. If the archive has not answered by then, the page
+  is shown without it and a short message says "Arctic Shift has not answered yet. A message
+  follows." The patch goes on asking, and a second message says how that ended. If it says that
+  the archive has answered, pull down to refresh: the answer is kept for three minutes and is put
+  in at once. Where a page was shown without the archive at the top of a list, the list is
+  Reddit's alone to its end. Further down, the list goes on with Reddit's rows and archived
+  items may be missing there, or, where Reddit's own list has ended, it ends there.
+
+  If the archive gives no answer in the end, the message says why: it is too busy, it has a
+  problem, it cannot be reached, it asked for a break. After three searches in a row that ended
+  without an answer the archive is left alone for half a minute, and for twice as long after each
+  further one, up to five minutes. A break of up to half a minute that the archive itself asks
+  for is waited out. The messages are short because Android shows two lines of them. The same
+  message is not shown twice in half a minute, and none is shown while Reddit is not on the
+  screen.
 - Things that were never public were never archived: private communities, for one.
 
 ### Together with the official Morphe patches
@@ -236,10 +252,14 @@ Not looked at: the official patches' development branch, and patches from other 
 
 - **To Arctic Shift.** Every page of a profile's Posts or Comments tab that the app loads (when
   you open the tab, scroll on or refresh) asks `arctic-shift.photon-reddit.com` for that person's
-  posts or comments: once as a rule, a few times when what comes back leaves the page empty or
-  the archive asks for a pause. For comments there can be one more request each time, which names
-  the posts those comments are under, to learn their titles and whether they are marked as
-  mature. The archive, and the network service it sits behind (Cloudflare), get:
+  posts or comments. The same request is sent again when the archive turns it away as too busy,
+  up to eight times, and up to three times when the archive is broken or cannot be reached. Once
+  a page has been shown without the archive's answer, that goes on for up to three quarters of a
+  minute, also when you have gone on to something else by then. It stops when you leave before
+  the page is shown. A further search is made when what comes back leaves the page empty. For
+  comments there can be one more request each time (sent up to three times), which names the
+  posts those comments are under, to learn their titles and whether they are marked as mature.
+  The archive, and the network service it sits behind (Cloudflare), get:
   - the name of the profile, and from the requests when you look at it and how far you scroll;
   - your network address;
   - the patch's fixed name for itself, `ProfileArchive/1 (patch for the Reddit Android app)`,
@@ -292,8 +312,12 @@ The patch was written for Reddit 2026.40.0, the newest version that the official
   leaves it, and as it is when that official patch has changed it too (with a stand-in for the
   official patch's own switch, which needs a phone).
 
-It has **not been run on a phone**, and **no request was made to Reddit** while it was written.
-So these rest on reading the app's code, not on having seen them work:
+It was **not run on a phone** while it was written, and **no request was made to Reddit**.
+Version 2.1.0 has since been used on one phone. What is known from that: the app starts and runs
+with the patch, the patch's messages appear, the profile of one account was filled from the
+archive, and most others showed "no answer from Arctic Shift" (see
+[What to expect](#what-to-expect) for why, and for what was changed). Nothing else was reported,
+so these still rest on reading the app's code, not on having seen them work:
 
 - what Reddit's servers answer for a hidden profile;
 - whether Reddit answers the patch's questions about single posts and comments at all, and what

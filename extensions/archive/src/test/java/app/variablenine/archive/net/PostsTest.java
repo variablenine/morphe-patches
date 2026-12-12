@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
 import app.variablenine.archive.core.NoticeTesting;
@@ -123,6 +124,56 @@ public class PostsTest {
         JSONArray cells = row.node.getJSONArray("cells");
         for (int i = 0; i < cells.length(); i++) out.add(cells.getJSONObject(i).getString("__typename"));
         return out;
+    }
+
+    /** Waits for something that another thread is about to do. */
+    private static void eventually(String what, Callable<Boolean> done) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!done.call()) {
+            if (System.nanoTime() - until > 0) throw new AssertionError("never happened: " + what);
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    public void aQuestionTheArchiveIsTooBusyForIsAskedAgain() throws Exception {
+        app.reddit.shape = "banner";
+        for (int i = 0; i < 8; i++) {
+            archived(i);
+            now(i, "up");
+        }
+        // What the real archive did to about every second question on 2026-12-12.
+        archive.first.addAll(Arrays.asList("timeout", "timeout"));
+        NoticeTesting.listen();
+        assertEquals(range(0, 8), ids(app.scrollPosts(USER)));
+        assertEquals(Collections.emptyList(), NoticeTesting.said());
+        // The same question three times: two misses and the answer.
+        assertEquals(3, archive.asked.size());
+        assertEquals("/api/posts/search", archive.asked.get(0).encodedPath());
+        for (int i = 1; i < 3; i++) assertEquals(archive.asked.get(0), archive.asked.get(i));
+    }
+
+    @Test
+    public void anAnswerThatComesTooLateIsKeptForTheNextLook() throws Exception {
+        app.reddit.shape = "banner";
+        for (int i = 0; i < 8; i++) {
+            archived(i);
+            now(i, "up");
+        }
+        Profile.aloneNs = TimeUnit.MILLISECONDS.toNanos(200);
+        archive.delayMs = 1_200;
+        NoticeTesting.listen();
+        // The page could not wait any longer: it is Reddit's own, which shows nothing.
+        String first = firstPage();
+        assertTrue(first.contains("ProfilesNoContentBannerUnit"));
+        assertEquals(Arrays.asList("Profile archive: Arctic Shift has not answered yet. A message follows."),
+                NoticeTesting.said());
+        eventually("the answer is announced", () -> NoticeTesting.said().size() == 2);
+        assertEquals("Profile archive: Arctic Shift has answered. Refresh u/" + USER + ".", NoticeTesting.said().get(1));
+        // Pulled down: the answer is there, and the archive is not asked a second time.
+        assertEquals(range(0, 8), ids(app.scrollPosts(USER)));
+        assertEquals(1, archive.asked.size());
+        assertEquals(2, NoticeTesting.said().size());
     }
 
     @Test
