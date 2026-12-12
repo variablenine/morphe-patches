@@ -1284,6 +1284,94 @@ public class ProfileTest {
     }
 
     @Test
+    public void theWaitForTheArchiveBeginsWhenItIsAskedAndNotWhenRedditHasAnswered() throws Exception {
+        for (int i = 0; i < 10; i += 2) listed(i);
+        for (int i = 0; i < 10; i++) archivedInFull(i);
+        // Reddit takes most of the time a page waits for the archive, and the archive longer
+        // than that time. The two are asked at once, so the page is Reddit's own.
+        Profile.archiveNs = TimeUnit.MILLISECONDS.toNanos(700);
+        app.reddit.listDelayMs = 600;
+        archive.delayMs = 1_000;
+        NoticeTesting.listen();
+        List<MiniApp.Row> rows = new ArrayList<>();
+        app.page(USER, null, rows, new HashSet<String>());
+        assertEquals(Arrays.asList("c0", "c2", "c4", "c6", "c8"), ids(rows));
+        assertEquals("Arctic Shift has not answered yet. A message follows.", NoticeTesting.said().get(0));
+        eventually("the answer is announced", () -> NoticeTesting.said().size() == 2);
+    }
+
+    /** A hidden profile of 150 comments that are left out for what they are, and 20 older ones that are shown. */
+    private void aLongRunOfCommentsThatAreLeftOut() throws Exception {
+        app.settings.over18 = false;
+        app.reddit.shape = "null";
+        for (int i = 0; i < 170; i++) {
+            if (i < 150) archivedInFull(i).put("over_18", true).put("link_id", "t3_adult");
+            else archivedInFull(i).put("link_id", "t3_plain");
+        }
+        post("adult", "stranger");
+        post("plain", "up");
+    }
+
+    @Test
+    public void lookingFurtherDownTheArchiveWaitsNoLongerThanAPageWithRows() throws Exception {
+        aLongRunOfCommentsThatAreLeftOut();
+        // The first answer comes at once and holds nothing to show, so the archive is asked
+        // for older things, and takes its time over that. However long a page with nothing
+        // of Reddit's waits for the first answer: for each further one it waits the shorter time.
+        Profile.aloneNs = TimeUnit.MILLISECONDS.toNanos(8_000);
+        Profile.archiveNs = TimeUnit.MILLISECONDS.toNanos(300);
+        archive.quickFirst = 1;
+        archive.delayMs = 1_200;
+        NoticeTesting.listen();
+        long started = System.nanoTime();
+        List<MiniApp.Row> rows = new ArrayList<>();
+        assertNull(app.page(USER, null, rows, new HashSet<String>()));
+        long tookMs = (System.nanoTime() - started) / 1_000_000;
+        assertTrue(rows.isEmpty());
+        assertTrue("took " + tookMs, tookMs < 1_100);
+        assertEquals("Arctic Shift has not answered yet. A message follows.", NoticeTesting.said().get(0));
+        // That search goes on, and what it finds is there for the next look.
+        eventually("the answer is announced", () -> NoticeTesting.said().size() == 2);
+        assertEquals("Arctic Shift answered. Refresh u/" + USER + ".", NoticeTesting.said().get(1));
+        assertEquals(2, searches());
+        archive.delayMs = 0;
+        assertEquals(range(150, 170), ids(app.scroll(USER)));
+        // The first question once more, and the kept answer to the second.
+        assertEquals(3, searches());
+    }
+
+    @Test
+    public void leavingTheScreenEndsASearchFurtherDownTheArchiveToo() throws Exception {
+        aLongRunOfCommentsThatAreLeftOut();
+        archive.first.add("ok");
+        archive.mode = "timeout";
+        ShiftTesting.waits(400, 400, 400, 400, 400, 400, 400);
+        NoticeTesting.listen();
+        final Call call = app.client.newCall(app.request("SubmittedComments", app.commentsVariables(USER, null)));
+        Thread leave = new Thread(() -> {
+            try {
+                // The second search has asked once, and is waiting to ask again.
+                eventually("the archive is asked for older things", () -> searches() == 2);
+            } catch (Exception ignored) {
+                // Cancel right away then.
+            }
+            call.cancel();
+        });
+        leave.start();
+        try {
+            call.execute().close();
+            fail("a call that was given up must not return an answer");
+        } catch (IOException expected) {
+            // As the app's own code would have it.
+        }
+        leave.join();
+        Thread.sleep(1_200);
+        assertEquals(2, searches());
+        assertEquals(Collections.emptyList(), NoticeTesting.said());
+        assertTrue(ArcticShift.available());
+    }
+
+    @Test
     public void aQuestionTheArchiveIsTooBusyForIsAskedAgain() throws Exception {
         for (int i = 0; i < 30; i++) archivedInFull(i);
         // What the real archive did to about every second question on 2026-12-12.

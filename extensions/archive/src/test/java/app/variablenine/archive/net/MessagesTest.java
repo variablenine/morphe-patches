@@ -3,10 +3,12 @@ package app.variablenine.archive.net;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
 import android.content.res.Resources;
 import android.text.Layout;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.TextView;
 
@@ -28,13 +30,19 @@ import app.variablenine.archive.shift.ArcticShift;
  * of a message and cuts off what is left.
  *
  * <p>The text of a message is laid out by Android's system interface, in its layout
- * {@code text_toast.xml} (read as of Android 14): a box of {@code toast_width} at the
- * most, which is 300 dp, with 16 dp of padding at either side, the app's icon of 24 dp
- * and 10 dp after it. That leaves 234 dp for the text, which is set in the style
- * {@code TextAppearance.Toast}, in two lines at the most with the end cut off. The
- * width and the style are taken from the simulated Android here, the rest is not in it
- * and is written down above. A phone whose maker changed that layout, or whose letters
- * are set larger, shows less.</p>
+ * {@code text_toast.xml} (the same in Android 14, 15 and 16): a row with 16 dp of
+ * padding at either side, the app's icon of 24 dp and 10 dp after it, and the text in
+ * the style {@code TextAppearance.Toast}, in two lines at the most with the end cut
+ * off. That layout names {@code toast_width}, 300 dp, as the most the row may be wide,
+ * which would leave the text 234 dp. The kind of row it is written on knows no such
+ * limit, though. What does limit a message is its window: Android lays out a window that is
+ * to be as wide as its content in {@code config_prefDialogWidth} first, 320 dp on a
+ * phone, and leaves it at that when the content says it had room, which text that may
+ * be cut off always does ({@code ViewRootImpl.measureHierarchy}). That leaves the text
+ * 254 dp. Measured here is the smaller of the two, and a tenth less than that. The
+ * widths and the style are taken from the simulated Android, the paddings and the icon
+ * are not in it and are written down here. A phone whose maker changed that layout, or
+ * whose letters are set larger, may show less.</p>
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, qualifiers = "w411dp-h891dp-420dpi")
@@ -115,6 +123,34 @@ public class MessagesTest {
     }
 
     @Test
+    public void theRowOfAMessageIsAsWideAsItsWindowLetsItBe() {
+        // Android's layout for a message that an app draws itself is written like the one
+        // of the system interface: a row that names toast_width as the most it may be wide.
+        // Laid out the way a window lays it out, the row takes all of the window's first
+        // width all the same, which is more, and does not say that it was short of room.
+        // So 234 dp is the least a message gets, and no phone that keeps Android's layout
+        // gives it less.
+        Resources system = Resources.getSystem();
+        Context context = RuntimeEnvironment.getApplication();
+        float density = context.getResources().getDisplayMetrics().density;
+        int window = system.getDimensionPixelSize(
+                system.getIdentifier("config_prefDialogWidth", "dimen", "android"));
+        assertEquals(320, Math.round(window / density));
+        View row = LayoutInflater.from(context).inflate(
+                system.getIdentifier("transient_notification", "layout", "android"), null);
+        assertEquals("android.widget.LinearLayout", row.getClass().getName());
+        TextView text = row.findViewById(android.R.id.message);
+        text.setText("Profile archive: no answer from Arctic Shift. Pull down to refresh and try again."
+                + " And a good deal more than two lines hold, so that the end of it is cut off.");
+        row.measure(View.MeasureSpec.makeMeasureSpec(window, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        assertEquals(window, row.getMeasuredWidth());
+        assertTrue(row.getMeasuredWidth() > toastWidthDp() * density);
+        assertEquals(0, row.getMeasuredWidthAndState() & View.MEASURED_STATE_TOO_SMALL);
+        assertEquals(2, text.getMaxLines());
+    }
+
+    @Test
     public void everyMessageIsShownWhole() {
         float width = toastWidthDp() - 2 * PADDING_DP - ICON_DP - AFTER_ICON_DP;
         assertEquals(234f, width, 0f);
@@ -134,6 +170,18 @@ public class MessagesTest {
             if (!whole(message, width)) cut.add(message);
         }
         assertTrue("cut off: " + cut, cut.isEmpty());
+    }
+
+    @Test
+    public void timeIsSaidInWholeMinutesAndNeverAsLessThanItIs() {
+        String busy = "Arctic Shift keeps failing. Try again in ";
+        assertEquals(busy + "under a minute.", Messages.notNow(ArcticShift.Trouble.PAUSED, 1));
+        assertEquals(busy + "under a minute.", Messages.notNow(ArcticShift.Trouble.PAUSED, 60_000));
+        assertEquals(busy + "about 2 minutes.", Messages.notNow(ArcticShift.Trouble.PAUSED, 60_001));
+        assertEquals(busy + "about 2 minutes.", Messages.notNow(ArcticShift.Trouble.PAUSED, 120_000));
+        assertEquals(busy + "about 5 minutes.", Messages.notNow(ArcticShift.Trouble.PAUSED, 299_000));
+        assertEquals("Arctic Shift asked for a break. Try again in about 10 minutes.",
+                Messages.notNow(ArcticShift.Trouble.RESTING, 600_000));
     }
 
     @Test
