@@ -165,10 +165,10 @@ what happened in between (taken down and put back, say) was seen by nobody.
 - Communities that have gone private, were banned or were put under quarantine since the archive
   looked get no treatment of their own. What the archive has from them is added by the rules
   above, like anything else that Reddit no longer returns.
-- The patch knows no more about you than this: the switch, and what Reddit answers about each
-  post. It does not know your age or your country, and does not try to. That Reddit says so when
-  it keeps a post from an account was read from the app's code and has not been seen happen
-  (see [State of testing](#state-of-testing)).
+- To decide what to show you, the patch goes by no more than this: the switch, and what Reddit
+  answers about each post. It does not know your age or your country, and does not try to. That
+  Reddit says so when it keeps a post from an account was read from the app's code and has not
+  been seen happen (see [State of testing](#state-of-testing)).
 - Posts marked as mature or as a spoiler are shown with their title and that mark, without text and
   without picture. A post of which it is not known whether it is mature is shown the same way,
   without the mark. Pictures are only ever loaded from Reddit's own servers.
@@ -327,8 +327,10 @@ so these still rest on reading the app's code, not on having seen them work:
 - what Reddit's servers answer for a hidden profile;
 - whether Reddit answers the patch's questions about single posts and comments at all, and what
   it answers about a post it keeps from an account. If it does not answer about posts, the patch
-  says so in its message and adds little or nothing (see [What to expect](#what-to-expect)). That
-  is on purpose, and it is the first thing to think of if the patch seems to do nothing;
+  adds nothing where mature content is off, and its message says so. Where mature content is on
+  it adds what the archive knows as not mature, and its message says so on a page where it left
+  something else out (see [What to expect](#what-to-expect)). That is on purpose, and it is the
+  first thing to think of if the patch seems to do nothing;
 - that the app can be asked for its setting for mature content on a phone the way it is in the
   tests. Where it cannot, the patch takes mature content to be off;
 - that your own profile is recognised on a phone the way it is in the tests.
@@ -337,11 +339,12 @@ The other versions of Reddit that the official patches list:
 
 | Reddit | What was tried | What came of it |
 |---|---|---|
-| 2026.49.0 | patched alone and together with the official patches; the patch's own checks of the app | Applies. The app asks its two questions by id in a newer form than the one the patch sends. |
+| 2026.49.0 | patched alone and together with the official patches; the patch's own checks of the app | Applies. The app asks its two questions by id in another form than the one the patch sends. |
 | 2026.37.0 | patched alone; the patch's own checks of the app | Applies. The same difference. |
 | 2026.24.0 | the same | Applies. The same difference, and this app does not itself ask the question `LiveCommentsByIds`. |
 | 2026.10.0 | the same | Applies. The same two differences. The app's code for reading a row with a picture is not recognised, so the patch does not guard that kind of row there. |
 | 2026.47.0, 2026.48.0 | nothing | The app files could not be had. |
+| 2024.02.0 | nothing | Only one official patch lists it (Spoof signature). Not tried. |
 
 On every version the patch sends its questions by id in the form that 2026.40.0 uses. Reddit has
 to keep answering that form for 2026.40.0 itself to keep working. Whether it answers it to another

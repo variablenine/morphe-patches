@@ -803,14 +803,14 @@ final class Profile {
 
     /**
      * Takes in Reddit's answer about some things. A thing that is missing from the answer
-     * counts as gone from Reddit, with two exceptions. If the answer holds the first
-     * things asked about and none of the later ones, and has fewer places than things
-     * were asked about, it may have been cut short. And if it holds something that
-     * cannot be put next to one of the things asked about, that may stand for any of the
-     * missing ones: something of a kind that is not known and that does not say which
-     * thing it is about, a second word about the same thing, or a word about a thing
-     * that was not asked about. Either way nothing is concluded about the ones that are
-     * missing.
+     * counts as gone from Reddit, with two exceptions. If the answer holds the first ten
+     * or more of the things asked about and none of the later ones, and has fewer places
+     * than things were asked about, it may have been cut short. And if it holds
+     * something that cannot be put next to one of the things asked about, that may stand
+     * for any of the missing ones: something of a kind that is not known and that does
+     * not say which thing it is about, a second word about the same thing, or a word
+     * about a thing that was not asked about. Either way nothing is concluded about the
+     * ones that are missing.
      */
     private static void note(List<String> asked, LookupAnswer answer, Lookup lookup) {
         Map<String, JSONObject> now = answer.byId;

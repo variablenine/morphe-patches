@@ -206,31 +206,36 @@ they finish rather than waiting to be told.
   marked today. And it asks the archive for those posts (`/api/posts/ids`, fields `id`, `title`,
   `over_18`) where a comment's own record lacks the title or the mark: the archive stores both
   with a comment only since about the middle of 2026.
-- The app also asks `PostsByIds` for every post it shows, 35 at a time, and drops a whole answer
-  that has nothing in the place of a post or an `UnavailablePost` in it. Once the patch has put
-  archived posts into a list, it takes those two out of such answers (`net/Hydration.java`).
-  Anything else that is not a post the app passes over by itself: it asks that question without
-  the shells of deleted posts (`includeDeletedPosts` off, in `RedditLinkRepository`), so those
-  come back as the name of their kind alone, and what has no post in it is skipped where the
-  answer is read. Asked with the shells, the app's code would fail on an entry that is neither a
-  post nor such a shell ("Either postContentFragment or deletedPostFragment must be present").
-  That is a thing to look at again in a new version of the app.
+- The app also asks `PostsByIds` for the posts of such a list, 35 at a time (`getRemoteLinks` in
+  `RedditLinkRepository`), and drops a whole answer that has nothing in the place of a post or an
+  `UnavailablePost` in it. Once the patch has put archived posts into a list, it takes those two
+  out of such answers (`net/Hydration.java`). Anything else that is not a post the app passes
+  over by itself: there it asks without the shells of deleted posts (`includeDeletedPosts` off),
+  so those come back as the name of their kind alone, and what has no post in it is skipped
+  where the answer is read. Asked with the shells, the app's code would fail on an entry that is
+  neither a post nor such a shell ("Either postContentFragment or deletedPostFragment must be
+  present"). It does ask with them for the page of a single post (`fetchRemoteLinks`, from a
+  screen that allows deleted posts), and an answer about one post alone the patch leaves as it
+  is. So the thing to look at again in a new version of the app is whether `getRemoteLinks`
+  still asks without them.
 - The patch changes a second piece of the app: the constructors of the object that keeps the
   account's settings (`com.reddit.account.repository.c` in 2026.40.0) hand each new object to
   `core/Viewer.keeper`, together with the name of its method that says whether mature content is
   shown (`j()` there: the account's own switch, and while browsing anonymously the switch the app
   stores as `nsfw_over18_enabled`). `Viewer.mature()` calls that method when a page is put
-  together. The class and the method are renamed with every version of Reddit, so they are found
-  by what the method does (`ViewerHook.kt`): the only thing in this patch that is matched by
-  shape. Because the app's own method answers, a patch that changes its answer is followed
+  together. The class and the method can have another name in any version of Reddit, so they are
+  found by what the method does (`ViewerHook.kt`): the only thing in this patch that is matched
+  by shape. Because the app's own method answers, a patch that changes its answer is followed
   without knowing about it. The official "Permanently disable NSFW content" does exactly that.
 
 ### What it holds itself to
 
 Each of these is there for a reason that is easy to undo by accident.
 
-- **The app's own call goes down its chain exactly once**, with the app's own request for the
-  list. Everything else the patch asks is a request of its own.
+- **The app's own call goes down its chain at most once**, with the app's own request for the
+  list (for a later page with the cursor put back to Reddit's own). It does not go down at all
+  once Reddit's list has ended, or with a cursor of the patch's that cannot be read: then the
+  patch writes the answer itself. Everything else the patch asks is a request of its own.
 - **A question to Reddit is a call of its own**: a copy of the app's call for the list
   (`Call.clone()`), run with `execute()` on one of the patch's threads. The reason is in the app:
   its last interceptor hands a request to Cronet and waits for the answer with no time limit, and
@@ -250,7 +255,7 @@ Each of these is there for a reason that is easy to undo by accident.
   person leaves the screen. An answer that is there is used, however late it is looked at.
 - **The archive is asked again when it is too busy, and a search can outlive the page that began
   it** (`ArcticShift.Search`). Version 2.1.0 asked once and took every miss for "no answer", which
-  is what people then saw on most profiles. Measured on 2026-12-12 with about a hundred requests
+  is why it showed that message so often. Measured on 2026-12-12 with about a hundred requests
   of the kind the patch sends, the archive turned about every second one away within a second or
   so, with status 422 and `{"data":null,"error":"Timeout. Maybe slow down a bit"}`: whatever the
   account, the number of things asked for and the pace, in runs of up to twenty seconds. The same
@@ -267,8 +272,9 @@ Each of these is there for a reason that is easy to undo by accident.
     4 MB is asked for once more, 25 things instead of 100.
   - With a 429 the archive names the seconds to stay away (`X-RateLimit-Reset`: it sends that
     header with every answer, and only with a 429 does it mean "come back then"). Up to 30 s a
-    search waits out itself. A longer rest ends it, and no search begins until the rest is over.
-    More than ten minutes are not taken at the archive's word.
+    search waits out itself. A longer rest ends it, and no search begins while more than 30 s of
+    the rest are left (one that begins after that waits out what is left before it asks). More
+    than ten minutes are not taken at the archive's word.
   - Two pages that want the same answer (the same kind of thing, the same name, from the same
     point of the list) wait for one search. When the last page that waits is cancelled by the
     app, the search is given up.
@@ -284,6 +290,13 @@ Each of these is there for a reason that is easy to undo by accident.
 
   All of these numbers are there to be changed when the archive behaves differently. Measure
   first, with the requests the patch sends and a client name that says what is asking.
+
+  The tests are `net/SearchTest` (a search by itself) and `net/ProfileTest` and `net/PostsTest`
+  (a page around it). Where a test has something to do while a request is on its way, the
+  stand-in for the archive keeps that request waiting until the test has done it
+  (`FakeArchive.hold` and `release`). An answer that merely takes 300 ms is no substitute: the
+  machine that runs the checks is slower than that now and then, and the checks of this change
+  failed once because of it.
 - **Whoever does not answer is left alone for a while.** The archive: after three searches in a
   row that ended without an answer (each has asked up to eight times by then), for half a
   minute, doubling up to five minutes (`ArcticShift.failed`). A search that was given up, or
@@ -359,7 +372,8 @@ step 6 in `Profile.details`.
    a `SubredditPost` or `ProfilePost`, the shell of a deleted post, or nothing for `X` in an answer
    that is otherwise complete. Anything else is no answer: an error, no answer in time, a
    question that was not sent because Reddit turned the last ones down, an answer that looks cut
-   short, a kind of answer no version of the app knows.
+   short (it holds the first ten or more of the posts asked about and none of the later ones, in
+   fewer places than posts were asked about), a kind of answer no version of the app knows.
 
    Not everything in an answer says which post it is about. The question asks for the id of a
    post kind by kind, and of a kind it has no words for, all that comes back is the name of the
@@ -480,7 +494,7 @@ package names, and anything that adds an interceptor or changes `OkHttpClient.Bu
 | The reading code is still recognised; the other names the extension sends and looks for exist in the app; the ids of the two questions by id are still the app's | `ProfileArchiveRealAppTest`, only with an app file: `-Parchive.redditApk=<base.apk>` |
 | The pages the patch writes are right in every other respect (types, the spelling of a time, numbers that fit) | The extension's tests, by what was learned from Reddit 2026.40.0. For a new version, see "Trying the app's own reading code" below. |
 | Arctic Shift answers as it did | Nothing while patching or in a test. `shift/ArcticShift.java` takes an answer only if it is a list under `data`. "Too busy" is asked again, everything else ends the search, and the message names which kind of failure it was (see "When it fails"). Then the lists are Reddit's alone. How the archive answered on 2026-12-12 is under "What it holds itself to". |
-| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time. Without an answer about the posts it then adds nothing where mature content is off, and only what the archive knows as not mature where it is on, and its message says "The archived posts are left out: Reddit did not answer." (or "Some archived ..."). Where rows are added, their notes rest on the archive's word, and say so. |
+| Reddit answers the two questions by id | Not known: see "Never seen". If Reddit turns them down or does not answer in time, the patch stops asking for ten minutes at a time. Without an answer about the posts it then adds nothing where mature content is off, and only what the archive knows as not mature where it is on. Where a row is left out that an answer could have brought, its message says "The archived posts are left out: Reddit did not answer." (or "Some archived ..." where other rows of the page were added). Where rows are added, their notes rest on the archive's word, and say so. |
 | The app has one method that says whether mature content is shown, in a class whose constructors can be made to report | `ViewerHook.kt`, while patching: it looks for a method that takes nothing, returns yes or no, names the stored setting `nsfw_over18_enabled` and calls `AccountPreferences.getOver18()`. None, or more than one, or a class that cannot be changed safely (seven checks in `settingsKeeper()`, such as a constructor that catches errors or reuses the register of the new object): the patch refuses the app, and the message says which. |
 | That method is the one the app's screens go by | Read from Reddit 2026.40.0. Found by the same shape in 2026.10.0, 2026.24.0, 2026.37.0 and 2026.49.0 (`b.j()`, `b.i()`, `c.j()`, `c.k()` of `com.reddit.account.repository`). Not checked while patching beyond the shape. `scripts/dex-diff.py --keeper` shows in a patched app which method is asked and whether another patch has changed it. |
 | Reddit says `UnavailablePost` for a post it keeps from the person who asks, and names the `isNsfw` of a post's community or profile with it | Read from the text of the app's `PostsByIds` question in 2026.40.0. `ProfileArchiveRealAppTest` checks that the app still has the names. What the servers do: see "Never seen". |
@@ -530,7 +544,9 @@ patch lose it with the next Reddit version.
   Reddit does not answer `PostsByIds` the way the patch sends it. Compare what the patch sends
   (`Posts.lookupVariables`, `Posts.lookupId`) with the app's own question, as for the "ids of the
   questions by id" below. Until that is fixed the patch adds nothing for people who have mature
-  content off, which is what rule 9 asks for.
+  content off, which is what rule 9 asks for. For people who have it on, it adds what the archive
+  knows as not mature, and a message comes only with a page on which something else was left
+  out.
 - **`ProfileArchiveRealAppTest`: "kinds whose reading code was not recognised".** The patch still
   applies, but it no longer guards that kind. Either the field names by which the code is found
   have changed (second part of the line in `Written.java`), or the app's build now puts such code
@@ -565,7 +581,11 @@ patch lose it with the next Reddit version.
   - "Arctic Shift has a problem": status 500 and up, three times. That includes the errors of
     the network service in front of the archive (Cloudflare).
   - "Arctic Shift cannot be reached": no connection, or none in 4 s, or no answer in 8 s, three
-    times. On one phone only, that is its network, or something on it that blocks the address.
+    times. (Android, as its sources of version 14 read, tries each address the archive's name
+    has in turn, with 4 s for each, and sends a request once more by itself when a connection
+    it had kept open turns out to be dead: `HttpEngine.recover` and `RouteSelector` in its copy
+    of OkHttp. So one try can take longer than 4 s to fail there.) On one phone only, that is
+    its network, or something on it that blocks the address.
   - "Arctic Shift refused the request": any other status. 400 means the archive no longer takes
     the request the way `ArcticShift.once` builds it, and its answer says what it objects to.
     403 means the archive or Cloudflare turns the patch's client away. 404 means the address
@@ -593,8 +613,9 @@ applied to each of them:
 | 2026.40.0 | `c.j()` | recognised | all | the app's |
 | 2026.49.0 | `c.k()` | recognised | all | not the app's |
 
-2026.47.0 and 2026.48.0 could not be downloaded and were not tried. On 2026.49.0 the combined run
-with the official patches was done as well (84 applied, none failed).
+2026.47.0 and 2026.48.0 could not be downloaded and were not tried. Neither was 2024.02.0, which
+one official patch lists besides (Spoof signature). On 2026.49.0 the combined run with the
+official patches was done as well (84 applied, none failed).
 
 ### Trying the app's own reading code
 
@@ -640,9 +661,12 @@ one by one, so they all stand.
   not depend on it: it takes the community's own `isNsfw` as a yes, and for a post on somebody's
   profile that profile's.
 - What Reddit puts where it has no post to return: nothing in its place, or no place at all. Both
-  are read as "gone". And what it returns for a post that was deleted from somebody's profile:
-  by the text of the app's question that is the name of the kind, `DeletedProfilePost`, without
-  the post's id, because the question asks for the id only of the kinds it names.
+  are read as "gone", with one exception: an answer that holds the first ten or more of the posts
+  asked about and none of the later ones, in fewer places than posts were asked about, looks cut
+  short, and nothing is concluded about the posts it lacks. And what it returns for a post that
+  was deleted from somebody's profile: by the text of the app's question that is the name of the
+  kind, `DeletedProfilePost`, without the post's id, because the question asks for the id only
+  of the kinds it names.
 - A kind of answer about a post that no version of the app knows. With an id it is read as no
   answer about that post. Without one it is read as no answer about every post that the same
   answer does not name (35 posts are asked about at a time).
