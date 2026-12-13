@@ -161,13 +161,14 @@ public class PostsTest {
             now(i, "up");
         }
         Profile.aloneNs = TimeUnit.MILLISECONDS.toNanos(200);
-        archive.delayMs = 1_200;
+        archive.hold();
         NoticeTesting.listen();
         // The page could not wait any longer: it is Reddit's own, which shows nothing.
         String first = firstPage();
         assertTrue(first.contains("ProfilesNoContentBannerUnit"));
         assertEquals(Arrays.asList("Arctic Shift has not answered yet. A message follows."),
                 NoticeTesting.said());
+        archive.release();
         eventually("the answer is announced", () -> NoticeTesting.said().size() == 2);
         assertEquals("Arctic Shift answered. Refresh u/" + USER + ".", NoticeTesting.said().get(1));
         // Pulled down: the answer is there, and the archive is not asked a second time.

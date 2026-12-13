@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import mockwebserver3.Dispatcher;
@@ -44,8 +45,6 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
     final Deque<String> first = new ConcurrentLinkedDeque<>();
     /** How long the archive takes to answer. */
     volatile long delayMs;
-    /** This many requests are answered at once all the same, before the archive takes that long. */
-    volatile int quickFirst;
     /** Seconds the archive names with a 429. 0: it names none. Less: it says "soon" where the number belongs. */
     volatile int resetSeconds = 1;
     /** The archive answers "busy" this many times, then as {@link #mode} says. */
@@ -54,6 +53,16 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
     volatile boolean anyAuthor;
     /** The archive answers this many requests and fails after that (status 500). Negative: no such limit. */
     volatile int failAfter = -1;
+
+    // With this held.
+    /** Requests wait for this before they are answered. Null: none waits. */
+    private CountDownLatch gate;
+    /** This many requests are answered as ever before one waits. */
+    private int passing;
+    /** This many requests wait, and the ones after them are answered as ever. */
+    private int keeping;
+    /** A request that is kept waiting is answered after this long all the same, so that nothing hangs. */
+    private static final long HOLD_MS = 15_000;
 
     /** What a busy archive says, word for word. */
     private static final String TIMEOUT = "{\"data\":null,\"error\":\"Timeout. Maybe slow down a bit\"}";
@@ -75,6 +84,40 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
 
     String base() {
         return "http://127.0.0.1:" + server.getPort();
+    }
+
+    /**
+     * From now on the archive takes its time: every request waits, and is answered when
+     * {@link #release} is called, the way it would have been answered at once. A test
+     * that has something to do while a request is on its way does it then, however slow
+     * the machine is that runs it. A time it merely hopes is long enough is none.
+     */
+    void hold() {
+        holdAfter(0);
+    }
+
+    /** As {@link #hold}, for the next request only. */
+    synchronized void holdNext() {
+        gate = new CountDownLatch(1);
+        passing = 0;
+        keeping = 1;
+    }
+
+    /** As {@link #hold}, from the request on that comes after this many others. */
+    synchronized void holdAfter(int requests) {
+        gate = new CountDownLatch(1);
+        passing = requests;
+        keeping = Integer.MAX_VALUE;
+    }
+
+    /** Answers what was kept waiting. From now on requests are answered at once again. */
+    void release() {
+        CountDownLatch open;
+        synchronized (this) {
+            open = gate;
+            gate = null;
+        }
+        if (open != null) open.countDown();
     }
 
     /**
@@ -120,17 +163,28 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
             headers.add(request.getHeaders());
             MockResponse.Builder response = new MockResponse.Builder()
                     .addHeader("Content-Type", "application/json; charset=utf-8");
-            if (delayMs > 0 && number > quickFirst) response.headersDelay(delayMs, TimeUnit.MILLISECONDS);
+            if (delayMs > 0) response.headersDelay(delayMs, TimeUnit.MILLISECONDS);
 
+            // How it is answered is settled when it arrives, also if the answer is kept waiting.
             String mode = first.poll();
             if (mode == null) mode = this.mode;
             boolean busy = mode.equals("busy");
+            CountDownLatch wait = null;
             synchronized (this) {
                 if (busyFirst > 0) {
                     busyFirst--;
                     busy = true;
                 }
+                if (gate != null) {
+                    if (passing > 0) {
+                        passing--;
+                    } else if (keeping > 0) {
+                        keeping--;
+                        wait = gate;
+                    }
+                }
             }
+            if (wait != null) wait.await(HOLD_MS, TimeUnit.MILLISECONDS);
             if (busy) {
                 int seconds = resetSeconds;
                 if (seconds != 0) response.addHeader("X-RateLimit-Reset", seconds > 0 ? String.valueOf(seconds) : "soon");
@@ -139,7 +193,7 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
             // The real archive names the seconds to the end of its minute with every answer.
             response.addHeader("X-RateLimit-Reset", "37");
             if (mode.equals("down")) return response.code(500).body("oops").build();
-            if (failAfter >= 0 && asked.size() > failAfter) return response.code(500).body("oops").build();
+            if (failAfter >= 0 && number > failAfter) return response.code(500).body("oops").build();
             if (mode.equals("timeout")) return response.code(422).body(TIMEOUT).build();
             if (mode.equals("timeout200")) return response.code(200).body(TIMEOUT).build();
             if (mode.equals("408")) return response.code(408).body("Request Timeout").build();
@@ -216,6 +270,7 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
 
     @Override
     public void close() {
+        release();
         server.close();
     }
 }

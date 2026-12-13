@@ -71,6 +71,19 @@ public class SearchTest {
         assertTrue("the search is not over", search.isDone());
     }
 
+    /**
+     * A search whose page could not wait for it: it is run, the page leaves with the
+     * promise of word while the archive has not answered, and then the archive does.
+     */
+    private ArcticShift.Search late(ArcticShift.Search search) throws Exception {
+        archive.hold();
+        begin(search);
+        assertTrue(search.leaveLate(new Told()));
+        archive.release();
+        over(search);
+        return search;
+    }
+
     private static void eventually(String what, Callable<Boolean> done) throws Exception {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!done.call()) {
@@ -107,10 +120,11 @@ public class SearchTest {
 
     @Test
     public void anAnswerNobodyWaitedForIsKeptAndTakenOnce() throws Exception {
-        archive.delayMs = 300;
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         Told told = new Told();
         assertTrue(search.leaveLate(told));
+        archive.release();
         over(search);
         eventually("word is given", () -> told.about.size() == 1);
         assertSame(search, told.about.get(0));
@@ -131,9 +145,7 @@ public class SearchTest {
 
     @Test
     public void whatIsKeptIsKeptForOneKindOfThingOfOnePersonFromOnePlace() throws Exception {
-        ArcticShift.Search search = begin(comments(USER));
-        assertTrue(search.leaveLate(new Told()));
-        over(search);
+        ArcticShift.Search search = late(comments(USER));
         for (ArcticShift.Search other : new ArcticShift.Search[]{
                 ArcticShift.search(true, USER, Cursor.NEWEST),
                 ArcticShift.search(false, "Somebody_Else", Cursor.NEWEST),
@@ -148,16 +160,16 @@ public class SearchTest {
     @Test
     public void aSearchThatEndedWithoutAnAnswerIsNotKept() throws Exception {
         archive.mode = "invalid";
-        archive.delayMs = 300;
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         Told told = new Told();
         assertTrue(search.leaveLate(told));
+        archive.release();
         over(search);
         eventually("word is given", () -> told.about.size() == 1);
         assertEquals(ArcticShift.Trouble.REFUSED, search.trouble());
         // Whoever asks next is not handed the failure: the archive is asked anew.
         archive.mode = "ok";
-        archive.delayMs = 0;
         ArcticShift.Search next = begin(comments(USER));
         assertNotSame(search, next);
         over(next);
@@ -169,9 +181,7 @@ public class SearchTest {
     @Test
     public void aKeptAnswerIsNotKeptForever() throws Exception {
         ShiftTesting.keepFor(150);
-        ArcticShift.Search search = begin(comments(USER));
-        assertTrue(search.leaveLate(new Told()));
-        over(search);
+        ArcticShift.Search search = late(comments(USER));
         Thread.sleep(400);
         ArcticShift.Search next = comments(USER);
         assertNotSame(search, next);
@@ -180,18 +190,13 @@ public class SearchTest {
 
     @Test
     public void onlyAFewAnswersAreKept() throws Exception {
-        List<ArcticShift.Search> late = new ArrayList<>();
-        for (int i = 0; i < 6; i++) {
-            ArcticShift.Search search = begin(comments("user" + i));
-            assertTrue(search.leaveLate(new Told()));
-            over(search);
-            late.add(search);
-        }
+        List<ArcticShift.Search> kept = new ArrayList<>();
+        for (int i = 0; i < 6; i++) kept.add(late(comments("user" + i)));
         // The four newest are there, the two oldest have made room.
-        for (int i = 5; i >= 2; i--) assertSame("user" + i, late.get(i), comments("user" + i));
+        for (int i = 5; i >= 2; i--) assertSame("user" + i, kept.get(i), comments("user" + i));
         for (int i = 0; i < 2; i++) {
             ArcticShift.Search anew = comments("user" + i);
-            assertNotSame("user" + i, late.get(i), anew);
+            assertNotSame("user" + i, kept.get(i), anew);
             anew.leave();
         }
     }
@@ -199,7 +204,7 @@ public class SearchTest {
     @Test
     public void aSearchThatNobodyWaitsForIsGivenUp() throws Exception {
         archive.mode = "timeout";
-        ShiftTesting.waits(300, 300, 300, 300, 300, 300, 300);
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         eventually("the archive is asked", () -> archive.asked.size() == 1);
         search.leave();
@@ -207,7 +212,9 @@ public class SearchTest {
         assertEquals(ArcticShift.Trouble.GIVEN_UP, search.trouble());
         assertNull(search.page());
         assertEquals(1, search.tries());
-        Thread.sleep(700);
+        // A search that went on would ask again a moment after it is turned away.
+        archive.release();
+        Thread.sleep(500);
         assertEquals(1, archive.asked.size());
         // Giving up is not a failure of the archive's.
         assertTrue(ArcticShift.available());
@@ -216,18 +223,20 @@ public class SearchTest {
     @Test
     public void aSearchAnotherPageStillWaitsForGoesOnWhenOneLeaves() throws Exception {
         archive.first.add("timeout");
-        ShiftTesting.waits(300, 300, 300, 300, 300, 300, 300);
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         ArcticShift.Search same = comments(USER);
         assertSame(search, same);
         eventually("the archive is asked", () -> archive.asked.size() == 1);
         same.leave();
+        archive.release();
         over(search);
         assertNotNull(search.page());
         assertEquals(2, search.tries());
         search.leave();
         // And when the last one leaves a search that is on its way, that is the end of it.
         archive.first.add("timeout");
+        archive.hold();
         ArcticShift.Search second = begin(ArcticShift.search(true, USER, Cursor.NEWEST));
         ArcticShift.Search secondToo = ArcticShift.search(true, USER, Cursor.NEWEST);
         assertSame(second, secondToo);
@@ -236,6 +245,8 @@ public class SearchTest {
         secondToo.leave();
         over(second);
         assertEquals(ArcticShift.Trouble.GIVEN_UP, second.trouble());
+        assertEquals(1, second.tries());
+        archive.release();
         Thread.sleep(500);
         assertEquals(3, archive.asked.size());
     }
@@ -243,7 +254,7 @@ public class SearchTest {
     @Test
     public void searchesThatWereGivenUpAreNoFailuresOfTheArchive() throws Exception {
         archive.mode = "timeout";
-        ShiftTesting.waits(300, 300, 300, 300, 300, 300, 300);
+        archive.hold();
         for (int i = 0; i < 4; i++) {
             ArcticShift.Search search = begin(comments("user" + i));
             final int asked = i + 1;
@@ -262,13 +273,14 @@ public class SearchTest {
     @Test
     public void aSearchSomebodyWasPromisedWordAboutGoesOnWhenTheOthersLeave() throws Exception {
         archive.first.add("timeout");
-        ShiftTesting.waits(300, 300, 300, 300, 300, 300, 300);
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         ArcticShift.Search same = begin(comments(USER));
         assertSame(search, same);
         Told told = new Told();
         assertTrue(search.leaveLate(told));
         same.leave();
+        archive.release();
         over(search);
         assertNotNull(search.page());
         assertEquals(2, search.tries());
@@ -277,7 +289,7 @@ public class SearchTest {
 
     @Test
     public void wordIsNotGivenWhileAnotherPageWaitsForTheSameAnswer() throws Exception {
-        archive.delayMs = 300;
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         Told told = new Told();
         assertTrue(search.leaveLate(told));
@@ -285,6 +297,7 @@ public class SearchTest {
         ArcticShift.Search same = comments(USER);
         assertSame(search, same);
         assertFalse(same.claim());
+        archive.release();
         over(same);
         assertEquals(5, same.page().things.size());
         same.leave();
@@ -300,12 +313,13 @@ public class SearchTest {
     @Test
     public void wordIsNotGivenEitherWhenThatPageIsToldWhyThereIsNoAnswer() throws Exception {
         archive.mode = "invalid";
-        archive.delayMs = 300;
+        archive.hold();
         ArcticShift.Search search = begin(comments(USER));
         Told told = new Told();
         assertTrue(search.leaveLate(told));
         ArcticShift.Search same = comments(USER);
         assertSame(search, same);
+        archive.release();
         over(same);
         assertEquals(ArcticShift.Trouble.REFUSED, same.trouble());
         same.leave();
@@ -332,12 +346,12 @@ public class SearchTest {
     @Test
     public void aSearchBeginsNoFurtherTryAfterItsTime() throws Exception {
         archive.mode = "timeout";
-        ShiftTesting.waits(300, 300, 300, 300, 300, 300, 300);
-        ShiftTesting.longestSearch(700);
+        ShiftTesting.waits(1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000);
+        ShiftTesting.longestSearch(2_900);
         ArcticShift.Search search = begin(comments(USER));
         over(search);
         assertEquals(ArcticShift.Trouble.BUSY, search.trouble());
-        // At 0, 300 and 600 milliseconds, give or take, and not at 900.
+        // At 0, 1 and 2 seconds, give or take most of a second, and not at 3.
         assertEquals(3, search.tries());
         assertEquals(3, archive.asked.size());
     }
@@ -421,8 +435,9 @@ public class SearchTest {
 
     @Test
     public void whileTheArchiveIsLeftAloneNoSearchBeginsAndOneThatIsOnItsWayStops() throws Exception {
-        archive.mode = "timeout";
-        ShiftTesting.waits(400, 400, 400, 400, 400, 400, 400);
+        // One search is turned away as by an archive that is too busy, and that takes a while.
+        archive.first.add("timeout");
+        archive.holdNext();
         ArcticShift.Search slow = begin(ArcticShift.search(true, USER, Cursor.NEWEST));
         eventually("the archive is asked", () -> archive.asked.size() == 1);
         // Meanwhile three other searches end without an answer, at once.
@@ -437,7 +452,8 @@ public class SearchTest {
             search.leave();
         }
         assertFalse(ArcticShift.available());
-        // The one that was waiting for its second try does not make it.
+        // The one that would have asked a second time does not.
+        archive.release();
         over(slow);
         assertEquals(ArcticShift.Trouble.PAUSED, slow.trouble());
         assertEquals(1, slow.tries());
@@ -481,11 +497,10 @@ public class SearchTest {
 
     @Test
     public void anAnswerThatComesWhileTheArchiveIsLeftAloneEndsThat() throws Exception {
-        archive.delayMs = 600;
+        archive.holdNext();
         ArcticShift.Search slow = begin(ArcticShift.search(true, USER, Cursor.NEWEST));
         eventually("the archive is asked", () -> archive.asked.size() == 1);
         // While that answer is on its way, three other searches end without one.
-        archive.delayMs = 0;
         archive.mode = "invalid";
         for (int i = 0; i < 3; i++) {
             ArcticShift.Search search = comments("user" + i);
@@ -496,6 +511,7 @@ public class SearchTest {
         assertFalse(ArcticShift.available());
         assertFalse(slow.isDone());
         // An archive that answers is not one to be left alone.
+        archive.release();
         over(slow);
         assertNotNull(slow.page());
         assertTrue(ArcticShift.available());
@@ -592,9 +608,7 @@ public class SearchTest {
 
     @Test
     public void anAnswerThatWasKeptIsHandedOutEvenWhileTheArchiveIsLeftAlone() throws Exception {
-        ArcticShift.Search kept = begin(comments(USER));
-        assertTrue(kept.leaveLate(new Told()));
-        over(kept);
+        ArcticShift.Search kept = late(comments(USER));
         archive.mode = "invalid";
         for (int i = 0; i < 3; i++) {
             ArcticShift.Search search = comments("user" + i);
