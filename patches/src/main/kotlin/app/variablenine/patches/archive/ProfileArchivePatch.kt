@@ -33,6 +33,15 @@ private const val THREAD_DESCRIPTION =
         "patch, which also sees your network address. A post or comments that wait for its answer " +
         "are shown up to three seconds later. Not selected by default for that reason."
 
+private const val SUBREDDIT_DESCRIPTION =
+    "Fills gaps in a community's list of posts from the Arctic Shift archive, where the list is " +
+        "sorted by New: removed and deleted posts stand where they stood, each marked with what " +
+        "happened to it. Only posts of which Reddit itself says that they are gone are added. " +
+        "For every page of such a list, the name of the community is sent to " +
+        "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +
+        "patch, which also sees your network address. A page waits up to three seconds for its " +
+        "answer. Not selected by default for that reason."
+
 internal const val EXTENSION = "extensions/profilearchive.mpe"
 
 /** The class of the extension in which each patch switches on its part. */
@@ -193,4 +202,14 @@ val threadArchivePatch = archivePatch(
     operations = listOf("PostComments", "GetCommentByIdWithChildren"),
     loads = "the comments of a post",
     switch = "threadPatch",
+)
+
+@Suppress("unused")
+val subredditArchivePatch = archivePatch(
+    name = "Subreddit archive",
+    description = SUBREDDIT_DESCRIPTION,
+    part = "community",
+    operations = listOf("SubredditFeedSdui"),
+    loads = "the posts of a community",
+    switch = "communityPatch",
 )

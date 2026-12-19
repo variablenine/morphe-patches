@@ -89,6 +89,7 @@ private class Facts(
  */
 private val PROFILE_LISTS = arrayOf("SubmittedPostsFeedSdui", "SubmittedComments")
 private val THREAD_LISTS = arrayOf("PostComments", "GetCommentByIdWithChildren")
+private val COMMUNITY_LISTS = arrayOf("SubredditFeedSdui")
 
 class ProfileArchivePatchTest {
 
@@ -99,6 +100,8 @@ class ProfileArchivePatchTest {
     private val archive: Patch get() = patches.single { it.name == "Profile archive" }
 
     private val thread: Patch get() = patches.single { it.name == "Thread archive" }
+
+    private val community: Patch get() = patches.single { it.name == "Subreddit archive" }
 
     /**
      * Which parts of the extension are switched on in an app. A switch that is on answers
@@ -195,7 +198,8 @@ class ProfileArchivePatchTest {
     ): File = StubApk.build(
         dir,
         REDDIT,
-        okHttp + ReadingStub.operations(*PROFILE_LISTS, *THREAD_LISTS) + ReadingStub.lookalikes() + settings + more,
+        okHttp + ReadingStub.operations(*PROFILE_LISTS, *THREAD_LISTS, *COMMUNITY_LISTS) + ReadingStub.lookalikes() +
+            settings + more,
     )
 
     /** The code of every constructor of a class, and of its other methods by name, read out of an app. */
@@ -218,7 +222,11 @@ class ProfileArchivePatchTest {
 
     @Test
     fun `the bundle offers the patch for Reddit, switched off until someone chooses it`() {
-        assertEquals(2, patches.size)
+        assertEquals(3, patches.size)
+        // The one for a community's list sends a third party the name of every community somebody reads.
+        assertFalse(community.default)
+        assertTrue(community.description!!.contains("arctic-shift.photon-reddit.com"))
+        assertEquals(REDDIT, community.compatibility!!.single().packageName)
         // The one for the comments of a post sends a third party what somebody reads, too.
         assertFalse(thread.default)
         assertTrue(thread.description!!.contains("arctic-shift.photon-reddit.com"))
@@ -278,6 +286,12 @@ class ProfileArchivePatchTest {
         assertTrue(facts.hasExtension)
         assertEquals(listOf("$REDDIT.profilearchive"), facts.authorities)
         assertEquals(1, codeOf(threadOnly).constructors.single().count { it.contains(REPORT) })
+
+        val communityOnly = dir.resolve("community.apk")
+        run(app(dir), community, out = communityOnly)
+        assertEquals(setOf("communityPatch"), switchedOn(communityOnly))
+        assertEquals(listOf("$HOOK_CLASS->onClientBuild"), inspect(communityOnly).callsInBuild)
+        assertEquals(listOf("$REDDIT.profilearchive"), inspect(communityOnly).authorities)
         dir.deleteRecursively()
     }
 
@@ -300,6 +314,12 @@ class ProfileArchivePatchTest {
         val third = dir.resolve("third.apk")
         run(second, thread, archive, out = third)
         assertEquals(setOf("profilePatch", "threadPatch"), switchedOn(third))
+        // And the third patch on top of the two: one more part, nothing else.
+        val fourth = dir.resolve("fourth.apk")
+        run(third, community, out = fourth)
+        assertEquals(setOf("profilePatch", "threadPatch", "communityPatch"), switchedOn(fourth))
+        assertEquals(listOf("$HOOK_CLASS->onClientBuild"), inspect(fourth).callsInBuild)
+        assertEquals(codeOf(both).constructors, codeOf(fourth).constructors)
         assertEquals(listOf("$HOOK_CLASS->onClientBuild"), inspect(third).callsInBuild)
         assertEquals(codeOf(both).constructors, codeOf(third).constructors)
         dir.deleteRecursively()

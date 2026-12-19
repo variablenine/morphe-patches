@@ -7,8 +7,13 @@ public final class FeaturesTesting {
     }
 
     public static void applied(boolean profileArchive, boolean threadArchive) {
+        applied(profileArchive, threadArchive, false);
+    }
+
+    public static void applied(boolean profileArchive, boolean threadArchive, boolean subredditArchive) {
         Features.profileOn = profileArchive;
         Features.threadOn = threadArchive;
+        Features.communityOn = subredditArchive;
     }
 
     /** As in an app that none of the patches was applied to. */

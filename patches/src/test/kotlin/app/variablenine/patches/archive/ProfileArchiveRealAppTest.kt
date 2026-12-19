@@ -70,6 +70,8 @@ class ProfileArchiveRealAppTest {
 
     private val thread: Patch get() = bundle.single { it.name == "Thread archive" }
 
+    private val community: Patch get() = bundle.single { it.name == "Subreddit archive" }
+
     private fun run(apk: File, vararg selected: Patch, out: File? = null) {
         val work = createTempDirectory("archive-real").toFile()
         try {
@@ -95,13 +97,14 @@ class ProfileArchiveRealAppTest {
         try {
             // All the way: the patched app is written out and read again.
             val patched = dir.resolve("patched.apk")
-            run(app, archive, thread, out = patched)
+            run(app, archive, thread, community, out = patched)
 
             var calls = emptyList<String>()
             var authorities = emptyList<String?>()
             var extension = false
             var check: RowCheck? = null
             var threadCheck: RowCheck? = null
+            var communityCheck: RowCheck? = null
             var switches = emptyMap<String, Int>()
             var missingNames = emptyList<String>()
             var ids = emptyMap<String, Boolean>()
@@ -127,6 +130,7 @@ class ProfileArchiveRealAppTest {
                     check = checkRows("profile", listOf("SubmittedPostsFeedSdui", "SubmittedComments"))
                     took = (System.nanoTime() - start) / 1_000_000
                     threadCheck = checkRows("thread", listOf("PostComments", "GetCommentByIdWithChildren"))
+                    communityCheck = checkRows("community", listOf("SubredditFeedSdui"))
                     // A switch that is on answers yes before anything else: two instructions more than one that is off.
                     switches = classDefBy("${OURS}core/Features;").methods.filter { it.name.endsWith("Patch") }
                         .associate { it.name to it.implementation!!.instructions.count() }
@@ -208,7 +212,24 @@ class ProfileArchiveRealAppTest {
                 threadRows.readings.filter { it.readers == 0 }.map { "${it.kind.name} by ${it.kind.foundBy}" },
                 "kinds whose reading code was not recognised in this app",
             )
-            assertEquals(mapOf("profilePatch" to 4, "threadPatch" to 4), switches, "both parts switched on")
+            val communityRows = communityCheck!!
+            println("Subreddit archive, row check on the real app:")
+            communityRows.readings.forEach { reading ->
+                println("  ${reading.kind.name} by ${reading.kind.foundBy}: ${reading.readers} reader(s)")
+            }
+            assertEquals(emptyList(), communityRows.problems)
+            assertEquals(
+                emptyList(),
+                communityRows.readings.filter { it.readers == 0 }
+                    .filterNot { it.kind.name == "CellGroup" && "adPayload" in it.kind.foundBy }
+                    .map { "${it.kind.name} by ${it.kind.foundBy}" },
+                "kinds whose reading code was not recognised in this app",
+            )
+            assertEquals(
+                mapOf("profilePatch" to 4, "threadPatch" to 4, "communityPatch" to 4),
+                switches,
+                "all parts switched on",
+            )
 
             assertEquals(emptyList(), missingNames, "names the extension relies on and this app does not have")
             assertEquals(mapOf("Posts" to true, "Comments" to true), ids, "ids of the questions by id, as this app has them")

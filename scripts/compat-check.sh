@@ -91,7 +91,7 @@ check_app() { # label, input file, package before patching
   local out="$WORK/$label-patched.apk" result="$WORK/$label-result.json" log="$WORK/$label.log"
   rm -f "$out" "$result"
   # Options that follow a bundle apply to that bundle.
-  local ours=(-p "$OURS" -e "Profile archive" -e "Thread archive")
+  local ours=(-p "$OURS" -e "Profile archive" -e "Thread archive" -e "Subreddit archive")
   MORPHE_DATA_DIR="$WORK/morphe-data" java -Xmx6g -jar "$CLI" patch -p "$OFFICIAL" "${ours[@]}" \
     -o "$out" -r "$result" -t "$WORK/tmp-$label" "$input" > "$log" 2>&1 || true
   if [ ! -s "$result" ]; then
@@ -109,7 +109,7 @@ def problem(text):
 if not r.get("success"):
     problem(f"patching failed. Failed patches: {r.get('failedPatches')}. Steps: {r.get('stepResults')}")
 applied = r.get("appliedPatches") or []
-for name in ["Profile archive", "Thread archive"]:
+for name in ["Profile archive", "Thread archive", "Subreddit archive"]:
     if name not in applied:
         problem(f"the {name} patch was not applied")
 if r.get("failedPatches"):

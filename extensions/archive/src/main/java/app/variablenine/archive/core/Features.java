@@ -12,6 +12,7 @@ public final class Features {
     /** For tests, which run without a patch. */
     static volatile boolean profileOn;
     static volatile boolean threadOn;
+    static volatile boolean communityOn;
 
     private Features() {
     }
@@ -26,13 +27,22 @@ public final class Features {
         return threadOn || threadPatch();
     }
 
-    // The patches look these two up by their names.
+    /** The list of posts of a community: the patch "Subreddit archive". */
+    public static boolean community() {
+        return communityOn || communityPatch();
+    }
+
+    // The patches look these up by their names.
 
     private static boolean profilePatch() {
         return false;
     }
 
     private static boolean threadPatch() {
+        return false;
+    }
+
+    private static boolean communityPatch() {
         return false;
     }
 }

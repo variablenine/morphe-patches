@@ -44,6 +44,9 @@ public final class ArchiveInterceptor implements Interceptor {
         if ("SubmittedComments".equals(operation) || "SubmittedPostsFeedSdui".equals(operation)) {
             return Features.profile() ? Profile.load(chain, request, operation) : chain.proceed(request);
         }
+        if ("SubredditFeedSdui".equals(operation)) {
+            return Features.community() ? Profile.load(chain, request, operation) : chain.proceed(request);
+        }
         if ("PostsByIds".equals(operation)) {
             // Asked about one post alone, it is the page of that post that asks.
             if (Features.thread() && PostPage.alone(request)) return PostPage.load(chain, request, operation);

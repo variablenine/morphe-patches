@@ -62,6 +62,8 @@ public class MessagesTest {
         all.add(Messages.FOLLOWS);
         all.add(Messages.answered(NAME));
         all.add(Messages.nothingMore(NAME));
+        all.add(Messages.answered(NAME, true));
+        all.add(Messages.nothingMore(NAME, true));
         List<ArcticShift.Trouble> troubles = new ArrayList<>(Arrays.asList(ArcticShift.Trouble.values()));
         troubles.add(null);
         for (ArcticShift.Trouble trouble : troubles) {
@@ -197,6 +199,8 @@ public class MessagesTest {
         all.add(Messages.FOLLOWS);
         all.add(Messages.answered(NAME));
         all.add(Messages.nothingMore(NAME));
+        all.add(Messages.answered(NAME, true));
+        all.add(Messages.nothingMore(NAME, true));
         for (ArcticShift.Trouble trouble : ArcticShift.Trouble.values()) {
             all.add(Messages.later(trouble));
             all.add(Messages.notNow(trouble, 60_000));

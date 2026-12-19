@@ -144,6 +144,9 @@ final class FakeReddit implements Interceptor {
             } else if (operation.equals("SubmittedPostsFeedSdui")) {
                 takeTime(chain, listDelayMs, false);
                 out = posts(variables);
+            } else if (operation.equals("SubredditFeedSdui")) {
+                takeTime(chain, listDelayMs, false);
+                out = community(variables);
             } else if (operation.equals("LiveCommentsByIds") || operation.equals("PostsByIds")) {
                 boolean ofComments = operation.equals("LiveCommentsByIds");
                 String slow = slowFor;
@@ -276,6 +279,29 @@ final class FakeReddit implements Interceptor {
         return "{ \"data\" : {\"profileFeed\":{\"__typename\":\"SDProfileFeed\",\"elements\":{"
                 + "\"pageInfo\":{\"__typename\":\"PageInfo\",\"hasNextPage\":" + more + ",\"endCursor\":"
                 + (more ? "\"r" + to + "\"" : "null") + "},\"futureField\":1.50e2,"
+                + "\"edges\":[" + edges + "]}}} }";
+    }
+
+    /**
+     * The list of a community: the same rows in another envelope, which does not say
+     * whether there is a next page, and which counts the rows.
+     */
+    private String community(JSONObject variables) throws Exception {
+        if (shape.equals("null")) return "{\"data\":{\"subredditV3\":null}}";
+        int from = from(variables);
+        if (from < 0) return "{\"errors\":[{\"message\":\"bad cursor\"}],\"data\":null}";
+        int to = Math.min(posts.size(), from + pageSize);
+        StringBuilder edges = new StringBuilder();
+        if (from == 0) {
+            for (String extra : extraEdges) edges.append(edges.length() > 0 ? " , " : "").append(extra);
+        }
+        for (int i = from; i < to; i++) {
+            if (edges.length() > 0) edges.append(" ,\n");
+            edges.append(edge(posts.get(i)));
+        }
+        boolean more = to < posts.size();
+        return "{ \"data\" : {\"subredditV3\":{\"elements\":{\"dist\":" + (to - from) + ","
+                + "\"pageInfo\":{\"endCursor\":" + (more ? "\"r" + to + "\"" : "null") + "},"
                 + "\"edges\":[" + edges + "]}}} }";
     }
 

@@ -12,8 +12,9 @@ never contain code copied from them. It holds two patches, both for Reddit:
 |---|---|---|---|
 | `Profile archive` | Reddit | `com.reddit.frontpage` | merges the extension, adds a provider, adds one call to the app's network library, and one at the end of every constructor of the app's keeper of settings. Not selected by default. |
 | `Thread archive` | Reddit | `com.reddit.frontpage` | the same extension and the same changes as `Profile archive`, each made once whichever of the two is chosen; switches on another part of the extension. Not selected by default. |
+| `Subreddit archive` | Reddit | `com.reddit.frontpage` | the same extension and the same shared changes again; switches on a third part of the extension. Not selected by default. |
 
-Both depend on the Reddit app itself, so an update of the app can break them, and so can a change
+All depend on the Reddit app itself, so an update of the app can break them, and so can a change
 on the Morphe side. What they depend on, what can break them and how that shows is written down
 under [Profile archive](#profile-archive) below. The upstream check is for the Morphe side.
 
@@ -50,9 +51,9 @@ Layout:
    every release ("Key changed"). That is what silently broke updates of the 1.x fork.
 7. Never force-push `main`, never rewrite or delete release commits or tags, never edit
    `patches-bundle.json`, `patches-list.json` or `CHANGELOG.md` by hand.
-8. **Profile archive and Thread archive stay off by default** (`default = false`), and their
-   descriptions keep saying where they send what. They tell a third party which profiles a person
-   looks at, and which posts a person reads. That is for each person to switch on, not for an
+8. **Profile archive, Thread archive and Subreddit archive stay off by default**
+   (`default = false`), and their descriptions keep saying where they send what. They tell a third
+   party which profiles a person looks at, which posts a person reads, and which communities. That is for each person to switch on, not for an
    update to switch on for them.
 9. **Profile archive shows nobody what their app would not show them.** What it adds keeps to the
    app's own answer about mature content and to Reddit's own answer about each post. Where one of
@@ -121,7 +122,7 @@ pre-releases). The scheduled task does this every day.
    `https://d.apkpure.net/b/APK/<package>?versionCode=<code>`. Never commit an app file.
    Without an app file the script still compares patcher versions and file names; say in the
    report that the combined run was skipped.
-   The script switches Profile archive and Thread archive on, so a Reddit version they no longer
+   The script switches Profile archive, Thread archive and Subreddit archive on, so a Reddit version they no longer
    fit shows here as a failed patch, with the reason in `<work dir>/reddit.log`. With the Reddit
    app file at hand also run `./gradlew :patches:test -Parchive.redditApk=<base.apk>` (an `.apkm` is a zip
    archive with the `base.apk` inside). It checks more than patching itself does: see
@@ -684,8 +685,8 @@ The second patch built on the extension of Profile archive. Everything under "Pr
 about the interceptor, the keeper of settings, the archive client and the rules holds here too.
 What is its own:
 
-- **One extension, two switches.** `core/Features.java` has one method per patch that says whether
-  its part is on (`profilePatch()`, `threadPatch()`), built to say no. Each patch, as the last
+- **One extension, a switch per patch.** `core/Features.java` has one method per patch that says whether
+  its part is on (`profilePatch()`, `threadPatch()`, `communityPatch()`), built to say no. Each patch, as the last
   thing it does, puts `const/4 v0, 1; return v0` in front of its method (`ProfileArchivePatch.kt`,
   `archivePatch()`). The interceptor asks before it hands a request to a part, so a part nobody
   chose does nothing and loads none of its classes. Each patch does all the shared changes itself
@@ -755,6 +756,43 @@ would take the archive's list of all comments of a post (`/api/comments/search?l
 was slow and often too busy when it was tried on 2026-12-13, or `/api/comments/tree`), a rule for
 which of them Reddit left out for good (only under a comment whose answers are all loaded, and not
 ones made in the last minutes, which Reddit's own list may not have yet), and a place to put them.
+
+## Subreddit archive
+
+The third patch on the same extension. Everything under "Profile archive" about the interceptor,
+the keeper of settings, the archive client and the rules holds here too; its switch is
+`communityPatch()` in `core/Features.java`, handled like the other two. What is its own:
+
+- **The request.** `SubredditFeedSdui`, the list of posts of a community. `gql/Community.java`
+  takes it only where the variable `sort` is `NEW`, `time` is not set and
+  `feedContextInput.feedFilters` is absent or empty; everything else goes to Reddit untouched.
+  The answer is `data.subredditV3.elements` with `edges` and `pageInfo.endCursor`. There is no
+  `hasNextPage`: the app goes on for as long as there is a cursor (`ListPage.read(..., true)`).
+  The rows are the same `FeedElementEdgeFragment` the profile's list of posts has, so
+  `gql/Posts.java` writes them; the one difference is `detailsString`, which in a community's
+  list is the author ("u/name"). The app compares it with `authorName` to decide between a row
+  of a person and a row that names a community (`qvu.w()` in 2026.40.0).
+- **It is the profile's page loader.** `net/Profile.java` runs it with a `Feed` that says
+  `community()`: the archive is asked with `subreddit=` (`ArcticShift.community`), the waits are
+  `communityNs` (3 s) for the first page and every later one, and the viewer's own name plays no
+  part. `merge/Merger.java` and `merge/Cursor.java` are used unchanged.
+- **Only what is gone is added.** The archive lists every post of the community, most of which
+  Reddit lists too or leaves out for reasons of its own (a filter, a delay). `Feed.unwanted()`
+  drops a post from the archive unless Reddit answered about it by id and `Fate` reads that answer
+  as removed or deleted. No answer means no row.
+- **Names.** `ArcticShift.isCommunityName`: 2 to 30 letters, digits and underscores, not starting
+  with `u_` (a profile's own community is not a subreddit here).
+
+Checked on 2026-12-19: the archive answered `/api/posts/search?subreddit=AskReddit&sort=desc&limit=100`
+in 1.3 s with 100 posts of that community from 32 minutes, 17 of them with a
+`removed_by_category`. `CommunityTest` saves a merged page (`community-new.json`), which the
+app's parser read (`SubredditFeedSdui`, jvm variant).
+
+Never seen: any answer of Reddit's servers to `SubredditFeedSdui`; whether `detailsString` of a
+real row is the author as the app's code suggests; whether Reddit's own list ever contains a
+removed post for somebody who is not a moderator (it would then stand there twice only if its
+id differed, which the merge rules out); how a busy community's page of 100 archive posts sits
+against Reddit's page of 25; and how the messages read in a list somebody scrolls quickly.
 
 ## Local building
 

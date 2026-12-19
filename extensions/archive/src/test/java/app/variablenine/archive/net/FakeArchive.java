@@ -244,14 +244,19 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
 
     private String search(HttpUrl url, List<JSONObject> things) throws Exception {
         String author = url.queryParameter("author");
+        // The posts of a community are asked for by its name, in place of a person's.
+        String community = url.queryParameter("subreddit");
         String sort = url.queryParameter("sort");
-        if (author == null || !"desc".equals(sort)) return "{\"data\":null,\"error\":\"bad request\"}";
+        if ((author == null) == (community == null) || !"desc".equals(sort)) {
+            return "{\"data\":null,\"error\":\"bad request\"}";
+        }
         int limit = Integer.parseInt(url.queryParameter("limit"));
         String before = url.queryParameter("before");
 
         List<JSONObject> found = new ArrayList<>();
         for (JSONObject thing : things) {
-            if (!anyAuthor && !author.equalsIgnoreCase(thing.optString("author"))) continue;
+            if (author != null && !anyAuthor && !author.equalsIgnoreCase(thing.optString("author"))) continue;
+            if (community != null && !anyAuthor && !community.equalsIgnoreCase(thing.optString("subreddit"))) continue;
             // "before" leaves the named second out.
             if (before != null && thing.getLong("created_utc") >= Long.parseLong(before)) continue;
             found.add(thing);

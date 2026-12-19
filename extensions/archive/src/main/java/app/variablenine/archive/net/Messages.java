@@ -33,12 +33,21 @@ final class Messages {
 
     /** The search that a page could not wait for has an answer, which the next look takes. */
     static String answered(String user) {
-        return "Arctic Shift answered. Refresh u/" + user + ".";
+        return answered(user, false);
+    }
+
+    /** @param community the search was for a community's posts, and not for a person's things */
+    static String answered(String name, boolean community) {
+        return "Arctic Shift answered. Refresh " + (community ? "r/" : "u/") + name + ".";
     }
 
     /** That search has an answer, and it holds nothing. */
     static String nothingMore(String user) {
-        return "Arctic Shift has nothing more by u/" + user + ".";
+        return nothingMore(user, false);
+    }
+
+    static String nothingMore(String name, boolean community) {
+        return "Arctic Shift has nothing more " + (community ? "for r/" : "by u/") + name + ".";
     }
 
     /** That search ended without an answer. */

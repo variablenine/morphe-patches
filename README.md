@@ -1,6 +1,6 @@
 # variablenine Patches
 
-Add-on patches for [Morphe](https://morphe.software), both for Reddit:
+Add-on patches for [Morphe](https://morphe.software), all for Reddit:
 
 - **[Profile archive](#profile-archive)**, off unless you switch it on: a person's
   profile filled with their posts and comments from the Arctic Shift archive, including what the
@@ -9,6 +9,9 @@ Add-on patches for [Morphe](https://morphe.software), both for Reddit:
   removed or deleted post gets its text back from the same archive, and so do removed and deleted
   comments that others answered; deleted accounts get their names back, and an edited comment
   shows its earlier text.
+- **[Subreddit archive](#subreddit-archive)**, off unless you switch it on: in a community's list
+  of posts sorted by New, removed and deleted posts stand where they stood, each marked with what
+  happened to it.
 
 They are made to be used **together with the official Morphe patches**, not instead of them. This
 bundle contains nothing else.
@@ -27,7 +30,8 @@ bundle contains nothing else.
 2. Switch Morphe Manager to **Expert mode** (in its settings). The simple mode patches from one
    source at a time, and you want two.
 3. Patch Reddit. Leave the official patches as they are, open the **variablenine Patches** tab and
-   switch on what you want: **Profile archive** and **Thread archive** are both off until you do.
+   switch on what you want: **Profile archive**, **Thread archive** and **Subreddit archive** are
+   all off until you do.
    Read [what it sends where](#what-it-sends-where) first. Morphe will mention that several
    sources are selected. That is what you want.
 4. Install it.
@@ -369,6 +373,54 @@ run. It was **not run on a phone**, and what Reddit's servers really send for a 
 or a removed post was never seen: for a comment the patch handles the two forms the app's code
 can read, for a post the one of the two described above. If patching says the patch was not applied, see
 [If patching says the patch was not applied](#if-patching-says-the-patch-was-not-applied).
+
+## Subreddit archive
+
+For Reddit only, and **not selected unless you switch it on** when you patch. It can be chosen
+with or without the other two. It works on the list of posts of a community (a subreddit), and
+only where that list is sorted by **New**.
+
+What it does there, from the [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift)
+archive:
+
+- **Posts that were removed or deleted** are put back into the list where they stood by time,
+  between the posts Reddit still lists. In front of the title stands what Reddit says became of
+  the post: `[Removed by moderators]`, `[Deleted by author]`, `[Removed by Reddit]` and so on, or
+  `[Removed or deleted]` where Reddit does not say. A removed post also gets the app's own
+  "Removed" mark next to its time.
+- **Only posts that Reddit itself says are gone are added.** The archive also has posts that are
+  still there and that Reddit simply does not list at that moment. Each post from the archive is
+  therefore asked of Reddit by id, the way the app does it for its own rows, and a post that Reddit
+  answers about as an ordinary post is left out. So is every post while Reddit does not answer.
+
+What to know before switching it on:
+
+- **Only "New".** Hot, Top, Rising and the others are orders only Reddit can work out, so a post
+  that is gone has no place in them. Those lists, and a list filtered by a flair or a channel,
+  are left exactly as Reddit sends them.
+- **Every page of the list can take up to three seconds longer.** The archive is asked while
+  Reddit is, and a page with something to add also asks Reddit about those posts. If the archive
+  has not answered after three seconds the page is shown as Reddit sent it, a message says so, and
+  the answer is kept: refreshing the list then shows it.
+- **The newest posts may be missing.** The archive learns of a post a little after Reddit does,
+  and it does not learn at once that a post was removed. What was removed in the last minutes is
+  the least certain.
+- **The archive does not have everything**, and a busy community can have more posts in a stretch
+  of time than one question to the archive returns (100). The page then reaches less far back
+  than Reddit's own, and the next page goes on from there.
+- **Mature content.** Where your app shows no mature content, a post is added only if Reddit says
+  that it is not marked as mature.
+- **What is sent where.** For every page of a community's "New" list, the name of the community is
+  sent to `arctic-shift.photon-reddit.com`, a service not run by Reddit or by the authors of this
+  patch. It also sees your network address, so it can tell which communities you read. Nothing
+  about your account is sent. Reddit gets one kind of request more than without the patch: the
+  question by id about the posts the archive named, which the app asks about its own rows too.
+
+State of testing: a page with such posts merged in was read by the app's own code for reading
+Reddit's answers (Reddit 2026.40.0), and the real app was patched with all three patches
+together. It was **not run on a phone**, and no answer of Reddit's servers for a community's list
+was ever seen: what is written follows what the app's code reads. If patching says the patch was
+not applied, see [If patching says the patch was not applied](#if-patching-says-the-patch-was-not-applied).
 
 ## Updates
 

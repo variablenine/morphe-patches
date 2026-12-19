@@ -23,6 +23,7 @@ import app.variablenine.archive.core.Notice;
 import app.variablenine.archive.core.Own;
 import app.variablenine.archive.core.Viewer;
 import app.variablenine.archive.gql.Comments;
+import app.variablenine.archive.gql.Community;
 import app.variablenine.archive.gql.Feed;
 import app.variablenine.archive.gql.LookupAnswer;
 import app.variablenine.archive.gql.Notes;
@@ -39,8 +40,8 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * Loads one page of a list on a profile: Reddit's page and the archive's, asked for at
- * the same time and put together.
+ * Loads one page of a list on a profile, or of a community's list of posts: Reddit's
+ * page and the archive's, asked for at the same time and put together.
  *
  * <p>The rule everything here follows: the app must never be worse off than without
  * the patch. Whatever goes wrong on our side, the app gets Reddit's own answer, exactly
@@ -63,10 +64,17 @@ final class Profile {
     private static final long ALONE_NS = TimeUnit.MILLISECONDS.toNanos(15_000);
     /** How long a page then waits for what is asked about the rows that were added. */
     private static final long DETAILS_NS = TimeUnit.MILLISECONDS.toNanos(3_000);
-    /** The three waits above. Tests make them shorter. */
+    /**
+     * How long a page of a community's list waits for the archive. Such a list is looked
+     * at in passing, and most of what is on it is Reddit's own: it does not wait as long
+     * as a profile that was opened for what the archive has.
+     */
+    private static final long COMMUNITY_NS = TimeUnit.MILLISECONDS.toNanos(3_000);
+    /** The waits above. Tests make them shorter. */
     static volatile long archiveNs = ARCHIVE_NS;
     static volatile long aloneNs = ALONE_NS;
     static volatile long detailsNs = DETAILS_NS;
+    static volatile long communityNs = COMMUNITY_NS;
     /**
      * Things Reddit is asked about in one question. The app itself asks about the posts
      * of a list 35 at a time, so that many are known to be answered.
@@ -78,6 +86,7 @@ final class Profile {
 
     private static final Feed COMMENTS = new Comments();
     private static final Feed POSTS = new Posts();
+    private static final Feed COMMUNITY = new Community();
 
     /**
      * Stops the questions to Reddit about things by their ids for a while when Reddit
@@ -127,6 +136,7 @@ final class Profile {
         archiveNs = ARCHIVE_NS;
         aloneNs = ALONE_NS;
         detailsNs = DETAILS_NS;
+        communityNs = COMMUNITY_NS;
     }
 
     /** For tests: the time for which Reddit is not asked about things by their ids is over. */
@@ -242,9 +252,11 @@ final class Profile {
      */
     private static final class Word implements ArcticShift.Late {
         private final String user;
+        private final boolean community;
 
-        Word(String user) {
+        Word(String user, boolean community) {
             this.user = user;
+            this.community = community;
         }
 
         @Override
@@ -252,7 +264,8 @@ final class Profile {
             ArcticShift.Page page = search.page();
             if (page != null) {
                 // The answer is kept for a while: the page takes it when it is loaded again.
-                Notice.show(page.things.isEmpty() ? Messages.nothingMore(user) : Messages.answered(user));
+                Notice.show(page.things.isEmpty() ? Messages.nothingMore(user, community)
+                        : Messages.answered(user, community));
                 return;
             }
             ArcticShift.Trouble trouble = search.trouble();
@@ -322,6 +335,7 @@ final class Profile {
     private static final class Plan {
         final Feed feed;
         final GqlRequest gql;
+        /** Whose list it is: a person's name, or for a community's list the name of the community. */
         final String user;
         /** Where the list stands. Null: the app sent a cursor of ours that cannot be read. */
         final Cursor state;
@@ -342,20 +356,23 @@ final class Profile {
         static Plan of(Request request, String operation) {
             try {
                 Feed feed = Comments.OPERATION.equals(operation) ? COMMENTS
-                        : Posts.OPERATION.equals(operation) ? POSTS : null;
+                        : Posts.OPERATION.equals(operation) ? POSTS
+                        : Community.OPERATION.equals(operation) ? COMMUNITY : null;
                 if (feed == null) return null;
                 GqlRequest gql = GqlRequest.parse(request, operation);
                 if (gql == null) return null;
                 String user = feed.user(gql.variables);
-                if (!ArcticShift.isUserName(user)) return null;
+                if (feed.community() ? !ArcticShift.isCommunityName(user) : !ArcticShift.isUserName(user)) return null;
 
                 Object after = gql.variables.opt("after");
                 if (after == null || after == JSONObject.NULL) {
-                    // The person's own profile is nobody else's business: see Own. Decided
-                    // here, where a list starts, and not again for its later pages.
-                    Boolean own = feed.own(gql.variables);
-                    if (own != null) Own.said(user, own);
-                    if (Own.is(user)) return null;
+                    if (!feed.community()) {
+                        // The person's own profile is nobody else's business: see Own. Decided
+                        // here, where a list starts, and not again for its later pages.
+                        Boolean own = feed.own(gql.variables);
+                        if (own != null) Own.said(user, own);
+                        if (Own.is(user)) return null;
+                    }
                     return new Plan(feed, gql, user, Cursor.start(), true, request);
                 }
                 // A cursor of Reddit's: a list whose first page was handed on untouched. It stays that way.
@@ -480,7 +497,10 @@ final class Profile {
 
         // The search that was asked last, which is the one that says why there is no answer.
         Waiting asked = archive;
-        ArcticShift.Page answer = await(archive, started + (bare(entries) ? aloneNs : archiveNs), chain, plan);
+        // How long this list waits for the archive, each time it is asked.
+        long patience = feed.community() ? communityNs : archiveNs;
+        ArcticShift.Page answer = await(archive,
+                started + (feed.community() ? communityNs : bare(entries) ? aloneNs : archiveNs), chain, plan);
 
         Merger.Result<String, Thing> result = null;
         Notes notes = new Notes();
@@ -530,7 +550,7 @@ final class Profile {
             }
             asked = search(plan, state.before);
             try {
-                answer = await(asked, System.nanoTime() + archiveNs, chain, plan);
+                answer = await(asked, System.nanoTime() + patience, chain, plan);
             } finally {
                 asked.leave();
             }
@@ -648,6 +668,13 @@ final class Profile {
             Boolean marked = feed.mature(thing, notes);
             boolean mature = marked == null || marked;
             boolean answered = feed.answered(thing, notes);
+            if (feed.unwanted(thing, notes)) {
+                rows.remove();
+                result.added--;
+                // Without Reddit's word about it, it might have been one for this list.
+                if (!answered) taken.unanswered++;
+                continue;
+            }
             if (shown ? mature && !answered : mature || !answered) {
                 rows.remove();
                 result.added--;
@@ -837,7 +864,8 @@ final class Profile {
      * archive is not asked now.
      */
     private static Waiting search(Plan plan, long notNewerThan) {
-        final ArcticShift.Search search = ArcticShift.search(plan.feed.posts(), plan.user, notNewerThan);
+        final ArcticShift.Search search = plan.feed.community() ? ArcticShift.community(plan.user, notNewerThan)
+                : ArcticShift.search(plan.feed.posts(), plan.user, notNewerThan);
         if (search.claim()) {
             try {
                 Pool.THREADS.execute(new Runnable() {
@@ -877,7 +905,7 @@ final class Profile {
         }
         // An answer that is there is taken, however late it is looked at: the time may
         // have been used up by something else the page waited for.
-        if (!search.isDone()) waiting.leaveLate(new Word(plan.user));
+        if (!search.isDone()) waiting.leaveLate(new Word(plan.user, plan.feed.community()));
         if (waiting.promised) return null;
         waiting.leave();
         return search.page();

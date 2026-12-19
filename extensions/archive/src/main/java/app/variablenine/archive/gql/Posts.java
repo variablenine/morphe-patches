@@ -60,6 +60,16 @@ public final class Posts implements Feed {
     }
 
     @Override
+    public boolean community() {
+        return false;
+    }
+
+    @Override
+    public boolean unwanted(Thing thing, Notes notes) {
+        return false;
+    }
+
+    @Override
     public String user(JSONObject variables) {
         // Hot, top and controversial are orders only Reddit can make.
         if (!"NEW".equals(variables.opt("sort"))) return null;
@@ -123,7 +133,7 @@ public final class Posts implements Feed {
         return new PostsPage(ListPage.none(), Collections.<String>emptySet());
     }
 
-    private static Merger.Live<String> entry(String edge, Set<String> nothingHere) {
+    static Merger.Live<String> entry(String edge, Set<String> nothingHere) {
         String id = null;
         long created = Merger.UNTIMED;
         boolean pinned = false;
@@ -190,14 +200,18 @@ public final class Posts implements Feed {
             // "Likes to keep their posts hidden" above a list of their posts would be odd.
             if (row.archived == null && result.added > 0 && page.nothingHere.contains(row.live)) continue;
             if (edges.length() > 1) edges.append(',');
-            edges.append(row.archived == null ? row.live : edge(row.archived, notes));
+            edges.append(row.archived == null ? row.live : edge(row.archived, notes, false));
         }
         edges.append(']');
         return page.list.write(edges, result.next, BEFORE, AFTER);
     }
 
-    /** A row for a post that only the archive has. */
-    private static String edge(Thing post, Notes notes) throws Exception {
+    /**
+     * A row for a post that only the archive has.
+     *
+     * @param community the row is for the list of the post's community, and not for its author's profile
+     */
+    static String edge(Thing post, Notes notes, boolean community) throws Exception {
         Fate fate = Fate.of(post, notes);
         JSONObject now = notes.now.get(post.id);
         String full = "t3_" + post.id;
@@ -243,8 +257,10 @@ public final class Posts implements Feed {
         metadata.put("createdAt", Times.format(post.created));
         metadata.put("authorName", "u/" + Text.line(post.author));
         metadata.put("color", new JSONObject().put("__typename", "NativeCellColor"));
-        // The line under which the post is filed. The app opens that community on a tap, by this name.
-        metadata.put("detailsString", Text.line(post.subredditPrefixed));
+        // The line under which the post is filed. The app opens that community on a tap, by
+        // this name. In the list of a community that line is the author: the app takes the
+        // row for a person's where the two names are the same (qvu.w in 2026.40.0).
+        metadata.put("detailsString", community ? "u/" + Text.line(post.author) : Text.line(post.subredditPrefixed));
         metadata.put("detailsLink", JSONObject.NULL);
         // The app turns a missing address into the word "null" and tries to load that.
         metadata.put("iconPath", "");
