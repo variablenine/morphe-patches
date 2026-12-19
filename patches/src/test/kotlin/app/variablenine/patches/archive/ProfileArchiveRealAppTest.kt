@@ -64,7 +64,7 @@ class ProfileArchiveRealAppTest {
 
     private val apk: File? = System.getProperty("archive.redditApk")?.takeIf { it.isNotBlank() }?.let(::File)
 
-    private val bundle: Set<Patch> by lazy { loadPatchesFromJar(setOf(File(System.getProperty("duet.bundle")))) }
+    private val bundle: Set<Patch> by lazy { loadPatchesFromJar(setOf(File(System.getProperty("patches.bundle")))) }
 
     private val archive: Patch get() = bundle.single { it.name == "Profile archive" }
 

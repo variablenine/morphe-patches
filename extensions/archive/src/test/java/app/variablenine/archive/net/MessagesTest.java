@@ -74,6 +74,9 @@ public class MessagesTest {
             all.add(Messages.noComments(trouble));
         }
         all.add(Messages.COMMENTS_LATE);
+        for (ArcticShift.Trouble trouble : ArcticShift.Trouble.values()) all.add(Messages.noPost(trouble));
+        all.add(Messages.noPost(null));
+        all.add(Messages.POST_LATE);
         for (String what : new String[]{"posts", "comments"}) {
             all.add(Messages.keptBack(what));
             all.add(Messages.someLeftOut(what));

@@ -964,6 +964,9 @@ public final class RichText {
             int end = i;
             int round = 0;
             while (end < to) {
+                // Longer than any address that is accepted. Without this, a text of nothing but
+                // "www." was read to its end once for every "www." in it.
+                if (end - i > ADDRESS) return -1;
                 char c = s.charAt(end);
                 if (c <= ' ' || c == '<' || c == '>' || c == '"' || c == '[' || c == ']' || c == '`') break;
                 if (c == '(') round++;

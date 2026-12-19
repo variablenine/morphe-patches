@@ -23,14 +23,15 @@ private const val DESCRIPTION =
         "default for that reason."
 
 private const val THREAD_DESCRIPTION =
-    "Fills gaps in the comments under a post from the Arctic Shift archive: a removed or deleted " +
-        "comment that others answered gets its text and author back, marked with what happened to " +
-        "it; a comment by a deleted account gets the name the archive saw; an edited comment shows " +
-        "the archive's earlier text below it; suspended accounts are marked. For the comments this " +
-        "concerns, their ids are sent to arctic-shift.photon-reddit.com, a service not run by " +
-        "Reddit or by the authors of this patch, which also sees your network address. Comments " +
-        "that wait for its answer are shown up to three seconds later. Not selected by default " +
-        "for that reason."
+    "Fills gaps on the page of a post from the Arctic Shift archive: a removed or deleted post " +
+        "that Reddit still shows without its text gets the text back; a removed or deleted " +
+        "comment that others answered gets its text and author back; both are marked with what " +
+        "happened to them; a comment by a deleted account gets the name the archive saw; an " +
+        "edited comment shows the archive's earlier text below it; suspended accounts are marked. " +
+        "For the posts and comments this concerns, their ids are sent to " +
+        "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +
+        "patch, which also sees your network address. A post or comments that wait for its answer " +
+        "are shown up to three seconds later. Not selected by default for that reason."
 
 internal const val EXTENSION = "extensions/profilearchive.mpe"
 
@@ -43,10 +44,18 @@ private const val HOOK = "$HOOK_CLASS->onClientBuild($BUILDER)V"
 
 private const val PROVIDER_CLASS = "app.variablenine.archive.ArchiveProvider"
 
-/** Built from the package name, for the reasons given at the Duet reminders provider. */
+/**
+ * The provider authority is the app's package name plus this suffix.
+ *
+ * It is derived from the package rather than fixed because other patches rename
+ * packages (Clone app renames anything) and rewrite the authorities that start with the
+ * old name. An authority built this way follows along whichever patch runs first, so two
+ * differently named copies of one app never end up claiming the same authority, which
+ * Android would refuse to install.
+ */
 internal const val AUTHORITY_SUFFIX = ".profilearchive"
 
-// Unlike the Duet reminders patches, these change code of the app, in two places.
+// These patches change code of the app, in two places.
 //
 // One instruction is added to OkHttp's client builder. OkHttp keeps its class and method
 // names inside Reddit, so that place is found by name. What can change is OkHttp itself,

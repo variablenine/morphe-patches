@@ -44,7 +44,11 @@ public final class ArchiveInterceptor implements Interceptor {
         if ("SubmittedComments".equals(operation) || "SubmittedPostsFeedSdui".equals(operation)) {
             return Features.profile() ? Profile.load(chain, request, operation) : chain.proceed(request);
         }
-        if ("PostsByIds".equals(operation) && Hydration.any()) return Hydration.guard(chain, request);
+        if ("PostsByIds".equals(operation)) {
+            // Asked about one post alone, it is the page of that post that asks.
+            if (Features.thread() && PostPage.alone(request)) return PostPage.load(chain, request, operation);
+            return Hydration.any() ? Hydration.guard(chain, request) : chain.proceed(request);
+        }
         if ("PostComments".equals(operation) || "GetCommentByIdWithChildren".equals(operation)) {
             return Features.thread() ? PostPage.load(chain, request, operation) : chain.proceed(request);
         }

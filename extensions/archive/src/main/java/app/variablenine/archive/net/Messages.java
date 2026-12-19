@@ -89,6 +89,17 @@ final class Messages {
         return reason(trouble) + " Removed comments stay hidden.";
     }
 
+    /**
+     * A post was handed on without the archive's text, which has not come in the time
+     * the post could wait. What the archive answers is kept for the next look.
+     */
+    static final String POST_LATE = "Arctic Shift has not answered yet. Reload the post soon.";
+
+    /** The archive gave no answer about a post whose text is gone. */
+    static String noPost(ArcticShift.Trouble trouble) {
+        return reason(trouble) + " The post's text stays hidden.";
+    }
+
     /** Why the archive gave no answer. */
     static String reason(ArcticShift.Trouble trouble) {
         String what = "could not be asked";

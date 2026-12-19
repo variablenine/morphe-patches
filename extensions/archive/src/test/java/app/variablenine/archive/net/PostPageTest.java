@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -16,6 +17,7 @@ import app.variablenine.archive.core.FeaturesTesting;
 import app.variablenine.archive.core.NoticeTesting;
 import app.variablenine.archive.core.OwnTesting;
 import app.variablenine.archive.core.ViewerTesting;
+import app.variablenine.archive.gql.PostTextTest;
 import app.variablenine.archive.gql.ThreadSample;
 import app.variablenine.archive.shift.ArcticShift;
 import app.variablenine.archive.shift.ShiftTesting;
@@ -175,5 +177,123 @@ public class PostPageTest {
         ViewerTesting.mature(true);
         sample.mature = Boolean.TRUE;
         assertEquals("the text that was removed", textOf(load("PostComments", sample.text()), "gone1"));
+    }
+
+    // ---- the post itself -------------------------------------------------------------------------
+
+    /** What the app receives when it asks about posts by their ids and Reddit answers this. */
+    private String loadPost(String reddit, String... ids) throws Exception {
+        app.reddit.canned = reddit;
+        JSONArray list = new JSONArray();
+        for (String id : ids) list.put(id);
+        JSONObject variables = new JSONObject().put("ids", list).put("includeDeletedPosts", false);
+        try (Response response = app.client.newCall(app.request("PostsByIds", variables)).execute()) {
+            assertEquals(200, response.code());
+            assertEquals("kept", response.header("x-reddit-something"));
+            return response.body().string();
+        }
+    }
+
+    private static String removedPost() throws Exception {
+        return PostTextTest.answer(PostTextTest.post("MODERATOR", PostTextTest.emptied("[removed]")));
+    }
+
+    private static String bodyOf(String answer) throws Exception {
+        return new JSONObject(answer).getJSONObject("data").getJSONArray("postsInfoByIds").getJSONObject(0)
+                .getJSONObject("content").getString("markdown");
+    }
+
+    @Test
+    public void aPostWhoseTextIsGoneGetsTheArchivesText() throws Exception {
+        archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said");
+        String out = loadPost(removedPost(), "t3_post1");
+        assertEquals("what the post said", bodyOf(out));
+        MiniApp.sample("thread-post-text.json", out);
+        // One question, about that post and no other, and nothing in it about who asks.
+        assertEquals(1, archive.asked.size());
+        assertEquals("/api/posts/ids", archive.asked.get(0).encodedPath());
+        assertEquals("post1", archive.asked.get(0).queryParameter("ids"));
+        assertNull(archive.headers.get(0).get("Authorization"));
+        assertTrue(NoticeTesting.said().isEmpty());
+        assertEquals(1, app.reddit.asked("PostsByIds"));
+
+        // Opened again, the archive is not asked again.
+        assertEquals("what the post said", bodyOf(loadPost(removedPost(), "t3_post1")));
+        assertEquals(1, archive.asked.size());
+    }
+
+    @Test
+    public void aPostThatHasItsTextOrIsAskedAboutWithOthersIsHandedOnAsItIs() throws Exception {
+        archive.post("post1", THEN, "Alice", "A title");
+        String whole = PostTextTest.answer(PostTextTest.post(null, PostTextTest.emptied("still here")));
+        assertEquals(whole, loadPost(whole, "t3_post1"));
+        // The lists of the app ask about many posts at once. Those answers are not read.
+        String removed = removedPost();
+        assertEquals(removed, loadPost(removed, "t3_post1", "t3_post2"));
+        // An archive that has no text for the post changes nothing either, and that is not worth a word.
+        assertTrue(archive.asked.isEmpty());
+        archive.posts.clear();
+        assertEquals(removed, loadPost(removed, "t3_post1"));
+        assertEquals(1, archive.asked.size());
+        assertTrue(NoticeTesting.said().isEmpty());
+    }
+
+    @Test
+    public void withoutThePatchForItAPostIsNotTouched() throws Exception {
+        FeaturesTesting.applied(true, false);
+        archive.post("post1", THEN, "Alice", "A title");
+        String removed = removedPost();
+        assertEquals(removed, loadPost(removed, "t3_post1"));
+        assertTrue(archive.asked.isEmpty());
+    }
+
+    @Test
+    public void anArchiveThatFailsOrTakesTooLongLeavesThePostAndSaysSo() throws Exception {
+        archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said");
+        String removed = removedPost();
+        archive.mode = "down";
+        assertEquals(removed, loadPost(removed, "t3_post1"));
+        assertEquals(Collections.singletonList(Messages.noPost(ArcticShift.Trouble.DOWN)), NoticeTesting.said());
+    }
+
+    @Test
+    public void aSlowArchiveDoesNotHoldThePostAndItsAnswerIsKept() throws Exception {
+        archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said");
+        PostPage.waitNs = 150_000_000L;
+        archive.hold();
+        String removed = removedPost();
+        assertEquals(removed, loadPost(removed, "t3_post1"));
+        assertEquals(Collections.singletonList(Messages.POST_LATE), NoticeTesting.said());
+        archive.release();
+        String out = removed;
+        for (int i = 0; i < 200 && out.equals(removed); i++) {
+            Thread.sleep(25);
+            out = loadPost(removed, "t3_post1");
+        }
+        assertEquals("what the post said", bodyOf(out));
+        assertEquals(1, archive.asked.size());
+    }
+
+    @Test
+    public void whoeverIsShownNoMatureContentGetsNoTextOfAPostThatMayBeMature() throws Exception {
+        ViewerTesting.mature(false);
+        archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said");
+        // Reddit marks the post, or does not say.
+        String marked = PostTextTest.answer(PostTextTest.post("MODERATOR", PostTextTest.emptied("[removed]")).put("isNsfw", true));
+        assertEquals(marked, loadPost(marked, "t3_post1"));
+        JSONObject silent = PostTextTest.post("MODERATOR", PostTextTest.emptied("[removed]"));
+        silent.remove("isNsfw");
+        assertEquals(PostTextTest.answer(silent), loadPost(PostTextTest.answer(silent), "t3_post1"));
+        assertTrue(archive.asked.isEmpty());
+        // Reddit says it is not marked, but the archive saw it marked.
+        archive.posts.get(0).put("over_18", true);
+        assertEquals(removedPost(), loadPost(removedPost(), "t3_post1"));
+        // Neither marks it. What the archive said before is forgotten for this.
+        ShiftTesting.pointAt(archive.base());
+        archive.posts.get(0).put("over_18", false);
+        assertEquals("what the post said", bodyOf(loadPost(removedPost(), "t3_post1")));
+        // Somebody who is shown mature content gets it whatever the marks say.
+        ViewerTesting.mature(true);
+        assertEquals("what the post said", bodyOf(loadPost(marked, "t3_post1")));
     }
 }
