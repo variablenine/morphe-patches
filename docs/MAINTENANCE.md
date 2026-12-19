@@ -6,17 +6,19 @@ task that looks after it, and readable by a person.
 ## What this repository is
 
 A small, standalone Morphe patch bundle. It is **not** a fork of the official patches and must
-never contain code copied from them. It holds two patches, both for Reddit:
+never contain code copied from them. It holds four patches, all for Reddit:
 
 | Patch | App | Package | What the patch does |
 |---|---|---|---|
 | `Profile archive` | Reddit | `com.reddit.frontpage` | merges the extension, adds a provider, adds one call to the app's network library, and one at the end of every constructor of the app's keeper of settings. Not selected by default. |
 | `Thread archive` | Reddit | `com.reddit.frontpage` | the same extension and the same changes as `Profile archive`, each made once whichever of the two is chosen; switches on another part of the extension. Not selected by default. |
 | `Subreddit archive` | Reddit | `com.reddit.frontpage` | the same extension and the same shared changes again; switches on a third part of the extension. Not selected by default. |
+| `Markdown preview` | Reddit | `com.reddit.frontpage` | the same extension and the provider, none of the other shared changes; adds one call where Compose makes a text ready to be laid out, and calls in the app's code for writing a comment. Asks nobody anything. Not selected by default. |
 
 All depend on the Reddit app itself, so an update of the app can break them, and so can a change
 on the Morphe side. What they depend on, what can break them and how that shows is written down
-under [Profile archive](#profile-archive) below. The upstream check is for the Morphe side.
+under [Profile archive](#profile-archive) below, and for the preview under
+[Markdown preview](#markdown-preview). The upstream check is for the Morphe side.
 
 Until v2.1.1 the bundle also held `Duet reminders` for YouTube and Reddit. It was taken out because
 it did not work; its code is in the history of the repository.
@@ -927,6 +929,97 @@ chosen while "New" is in force (its code reloads on every choice, as far as it w
 `navigationSessionId` is in a real request and when it changes; and which of the two sort menus a
 phone shows.
 
+## Markdown preview
+
+`patches/.../preview/` and `extensions/archive/.../editor/`. It shares the extension file, the
+provider and the settings page with the archive patches and nothing else: no request is made, the
+network hook is not added, and none of the archive's parts is switched on by it
+(`Features.preview()`).
+
+### How it works
+
+Reddit's box for writing a comment is drawn by Jetpack Compose, in two forms that are both in the
+app (2026.40.0): the newer one in `com.reddit.reply.moderncomposer`, the older one in
+`com.reddit.reply.composer.composables`. Neither can be handed styled text from outside, and
+Compose's classes have other names in every build (`ssi0`, `psi0`, `ci2` in 2026.40.0). The app's
+editor for posts (`com.reddit.rpl.extras.richtext.editor`) is a different thing and is not used
+for comments. So the preview works one step below the box:
+
+- **Where a text is made ready** (`EditorHook.kt`, `textLayouts`). Compose turns every text it
+  draws into a `CharSequence` for Android in the constructor of one class (in its sources
+  `AndroidParagraphIntrinsics`), stores it in a field and has it measured. The patch replaces the
+  storing instruction by a call to `Preview.styled(CharSequence)`, followed by the instruction
+  that takes the result and the storing instruction again, so that what is stored and measured
+  is what came back. The class is found by its form: a constructor
+  `(String, L, List, List, L, L)` that stores exactly one `CharSequence` in a field of its own
+  class and afterwards makes a call whose first parameter is a `CharSequence` and which also
+  takes a `TextPaint`. There has to be **exactly one** such constructor in the app.
+- **Where the editor says which text is its own** (`editorPlaces`). In classes under
+  `com/reddit/reply/` only: at the start of every static method that returns nothing, has exactly
+  one parameter of Compose's value of a text field and hands it on to a static method outside
+  `com/reddit/` (the field itself), a call to `Preview.value(Object)`; and behind every call
+  there that returns Compose's state of a text field, a call to `Preview.state(Object)`. The two
+  classes are found by the one class each that holds the text `TextFieldValue(text='` and
+  `TextFieldState(selection=` (the beginnings of what they say of themselves in `toString`).
+- **In the app** (`editor/Preview.java`), `styled` is called for every paragraph of text on every
+  screen. It hands the text back untouched unless an editor was seen, the switch is on, and the
+  text is letter for letter what that editor holds, which is read from the `toString()` of the
+  value or the state it was told about (the value is read once, the state each time, since its
+  text changes; the state is held weakly). Then `editor/Markdown.java` finds the signs and what
+  they stand around, and Android spans are put on a copy (or on the text itself if Compose
+  already made it one that takes spans). Not a letter is changed, so the positions Compose
+  counts in stay right.
+
+`Markdown.java` is plain Java with no Android in it. It follows CommonMark for emphasis (which
+rows of `*` and `_` may open or close, the rule of three), code, headings with `#`, quotes and
+escapes, and adds `~~`, `>!…!<`, `^`, and `r/…`, `u/…` and web addresses as links. It leaves out
+what the README lists. Whatever it is given, it never throws and every piece it reports lies
+inside the text (`MarkdownTest`, the last test tries 20,000 made-up texts).
+
+### What it holds itself to
+
+- Nothing here may break the drawing of text. `styled`, `value` and `state` catch everything and
+  hand back what they were given; `styled` returns the very same object for every text that is
+  not the editor's.
+- The patch looks for all its places before it changes anything, and refuses an app in which
+  there is not exactly one place of the first kind or none of the second. An app that is refused
+  comes out as it went in.
+- It adds no request and reads nothing but the text of the comment box.
+- The text an editor was last told about stays known after the box is closed. A text somewhere
+  else that is letter for letter the same and has markdown signs in it would be drawn styled.
+  That was judged harmless next to the alternative of guessing when a box is closed.
+
+### When it fails
+
+- **"makes its text ready to be drawn differently … Places that fit: N"** while patching: Compose
+  was changed (the constructor's parameters, or how it stores and measures). Read
+  `AndroidParagraphIntrinsics` in the Compose version the app has, find the class in the app
+  (it holds the field that `AndroidParagraph` reads its text from) and adjust `textLayouts`.
+  With N above 1 the message names the classes.
+- **"The editor for comments … is not built the way this patch was written for"**: the app's code
+  for comments moved out of `com/reddit/reply/`, or no longer uses Compose's value or state, or
+  Compose changed what those say of themselves. Search the app for `TextFieldValue(text='`.
+- **Patched fine, nothing is drawn differently:** `Preview.value`/`state` are not reached, or the
+  text they report is not the text that is laid out (a visual transformation that changes
+  letters), or `toString` changed its form. `OnAndroidPreviewTest` shows the two forms that are
+  understood.
+- **Text drawn wrong anywhere else in the app:** switch "Markdown while writing a comment" off
+  first. If that cures it, `styled` took a text for the editor's.
+
+Checked: `MarkdownTest`, `OnAndroidPreviewTest` (the spans, on a simulated Android, with
+stand-ins that say what Compose's classes say), `MarkdownPreviewPatchTest` (a stand-in app with
+the three places among things that look like them), `ProfileArchiveRealAppTest` (the real app:
+exactly one place of the first kind, and both forms of the editor), and
+`scripts/compat-check.sh` (`dex-diff.py --preview`, after patching with both bundles).
+
+Never seen: any of it on a phone. Whether Compose's text field draws spans that were put on its
+text at that place the way a plain Android text view would (bold, size, colour and background
+are drawn by Android's own layout, which is what Compose uses there, but nobody looked); whether
+the cursor, the selection handles and the magnifier sit right on lines with a larger heading or
+a quote's bar; how it behaves with an input method that underlines the word being composed; what
+it costs while typing a long comment on a slow phone. The syntax was not compared with what
+Reddit's servers make of the same text: Reddit's formatting page refuses automated readers.
+
 ## The switches in Morphe's settings
 
 `core/Switches.java` holds what somebody switched off: one bit per switch, read once from a
@@ -943,6 +1036,7 @@ switched or nothing can be read. Each feature asks it where it starts:
 | `COMMUNITY_REMOVED` | `SortMenu.opened` as well: no entry |
 | `ROW_SIGNS` | `Posts`, where `mediaDomain` is written |
 | `MESSAGES` | `Notice.show` |
+| `PREVIEW` | `Preview.styled`, for every text, after the cheap checks |
 
 `Features` still says which patches were applied. A switch never turns on what was not patched in.
 
@@ -968,8 +1062,9 @@ their own file. So:
   everything is on. A renamed class in a later official release looks like no screen.
 - `SettingsScreen` uses Android's preference classes only and calls nothing of theirs. Their
   screen has two forms. With pages (a root made of `PreferenceScreen`s, Reddit 2026.30.0 and
-  later), ours is one more page, "Archive", with a heading for each applied patch; the page is
-  made with a themed context because it opens as a window of its own. As one long list (headings
+  later), ours is one more page, "Archive", with a heading for each applied patch ("Archive and
+  preview" with the Markdown preview among them, "Markdown preview" with that patch alone); the
+  page is made with a themed context because it opens as a window of its own. As one long list (headings
   only), everything goes under one heading, since a heading cannot stand under another. Which
   form it is, is read off the root: whether one of its entries is a `PreferenceScreen`.
 - The rows are plain `SwitchPreference`s, not persistent, with keys that start with

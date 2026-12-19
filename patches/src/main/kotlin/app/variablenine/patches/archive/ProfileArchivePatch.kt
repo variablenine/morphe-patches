@@ -55,7 +55,7 @@ private const val SUBREDDIT_DESCRIPTION =
 internal const val EXTENSION = "extensions/profilearchive.mpe"
 
 /** The class of the extension in which each patch switches on its part. */
-private const val FEATURES = "Lapp/variablenine/archive/core/Features;"
+internal const val FEATURES = "Lapp/variablenine/archive/core/Features;"
 
 private const val BUILDER = "Lokhttp3/OkHttpClient\$Builder;"
 private const val HOOK_CLASS = "Lapp/variablenine/archive/net/ClientHook;"
@@ -98,6 +98,28 @@ internal const val AUTHORITY_SUFFIX = ".profilearchive"
 // itself, so that any one of them can be chosen alone, and each leaves alone what
 // another has done already. What differs is the part of the extension a patch switches
 // on at the end, and the answers it checks the app's reading of.
+
+/**
+ * Declares a provider in the app's manifest, for no other reason than that Android hands
+ * it the app's context at start-up. Without a context no message can be shown on screen
+ * and no switch can be read. A provider that is declared already is left alone.
+ */
+internal fun declareProvider() {
+    resourceXml("AndroidManifest.xml").use { manifest ->
+        val root = manifest.root
+        val packageName = root.attribute("package")?.takeIf { it.isNotBlank() }
+            ?: throw PatchException("The app manifest declares no package name")
+        val application = root.children("application").firstOrNull()
+            ?: throw PatchException("The app manifest has no <application> element")
+        if (application.children("provider").none { it.attribute("android:name") == PROVIDER_CLASS }) {
+            application.appendChild("provider") {
+                setAttribute("android:name", PROVIDER_CLASS)
+                setAttribute("android:authorities", packageName + AUTHORITY_SUFFIX)
+                setAttribute("android:exported", "false")
+            }
+        }
+    }
+}
 
 /**
  * @param part       the part of the extension the patch stands for, as Written.java names it
@@ -185,22 +207,7 @@ private fun archivePatch(
         // The keeper of the account's settings tells the extension where it is.
         keeper.report()
 
-        // A provider, for no other reason than that Android hands it the app's context
-        // at start-up. Without a context no message can be shown on screen.
-        resourceXml("AndroidManifest.xml").use { manifest ->
-            val root = manifest.root
-            val packageName = root.attribute("package")?.takeIf { it.isNotBlank() }
-                ?: throw PatchException("The app manifest declares no package name")
-            val application = root.children("application").firstOrNull()
-                ?: throw PatchException("The app manifest has no <application> element")
-            if (application.children("provider").none { it.attribute("android:name") == PROVIDER_CLASS }) {
-                application.appendChild("provider") {
-                    setAttribute("android:name", PROVIDER_CLASS)
-                    setAttribute("android:authorities", packageName + AUTHORITY_SUFFIX)
-                    setAttribute("android:exported", "false")
-                }
-            }
-        }
+        declareProvider()
 
         // Last: the part this patch stands for is switched on. The method says yes from now on.
         val on = (off.implementation?.instructions?.firstOrNull() as? NarrowLiteralInstruction)?.narrowLiteral == 1

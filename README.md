@@ -12,6 +12,9 @@ Add-on patches for [Morphe](https://morphe.software), all for Reddit:
 - **[Subreddit archive](#subreddit-archive)**, off unless you switch it on: in a community's list
   of posts sorted by New, removed and deleted posts stand where they stood, each marked with what
   happened to it, and the sort menu gets an entry "Removed" that lists nothing but those.
+- **[Markdown preview](#markdown-preview)**, off unless you switch it on: while you write a
+  comment, it is drawn the way its markdown will come out, with the signs themselves in grey.
+  This one asks nobody anything.
 
 They are made to be used **together with the official Morphe patches**, not instead of them. This
 bundle contains nothing else.
@@ -30,10 +33,10 @@ bundle contains nothing else.
 2. Switch Morphe Manager to **Expert mode** (in its settings). The simple mode patches from one
    source at a time, and you want two.
 3. Patch Reddit. Leave the official patches as they are, open the **variablenine Patches** tab and
-   switch on what you want: **Profile archive**, **Thread archive** and **Subreddit archive** are
-   all off until you do.
-   Read [what it sends where](#what-it-sends-where) first. Morphe will mention that several
-   sources are selected. That is what you want.
+   switch on what you want: **Profile archive**, **Thread archive**, **Subreddit archive** and
+   **Markdown preview** are all off until you do.
+   For the three archive patches, read [what it sends where](#what-it-sends-where) first. Morphe
+   will mention that several sources are selected. That is what you want.
 4. Install it.
 
 Root "mount" installs are not supported, because the patches add a component to the app, which a
@@ -499,10 +502,77 @@ phone**: the menu with its new entry was never seen on a screen, and no answer o
 for a community's list was ever seen. What is written follows what the app's code reads. If patching says the patch was
 not applied, see [If patching says the patch was not applied](#if-patching-says-the-patch-was-not-applied).
 
+## Markdown preview
+
+For Reddit only, and **not selected unless you switch it on** when you patch. It has nothing to do
+with the archive: it can be chosen with or without the other three, **sends nothing anywhere**
+and asks nobody anything.
+
+While you write a comment or a reply, the text in the box is drawn the way its markdown will come
+out, as you type:
+
+| You type | It is drawn |
+| --- | --- |
+| `**bold**` or `__bold__` | the word bold |
+| `*italic*` or `_italic_` | the word in italics |
+| `***both***` | bold and in italics |
+| `~~gone~~` | struck through |
+| `` `code` ``, a block between lines of ```` ``` ````, a line set in by four spaces | in a typewriter face on a grey ground |
+| `>!hidden!<` | on a grey ground |
+| `^word` or `^(some words)` | raised and smaller |
+| `[words](address)` | the words blue and underlined |
+| `https://…`, `r/name`, `u/name` | blue and underlined |
+| `# Heading` up to `###### Heading` | bold, and larger the fewer signs there are |
+| `> quoted` | with a grey bar in front of the line |
+
+The signs themselves (`**`, `~~`, `#`, `>`, the brackets and the address of a link, a `\` that
+takes the meaning from a sign) stay where they are and are **drawn grey**, so you see at once what
+will not be in the comment and whether a pair of them found each other. A `**` that is never
+closed changes nothing, which is how you notice it.
+
+What to know:
+
+- **Your text is not changed by a letter.** Only how it is drawn is. What you post is exactly what
+  you typed, the cursor is where it was, and copying gives the plain text.
+- **It is a likeness, made on the phone.** How a comment looks in the end is decided by Reddit's
+  servers. The rules followed here are those of CommonMark, the common standard for markdown,
+  with what Reddit adds to it: spoilers, superscript, and names of communities and people as
+  links. The app's own code for formatting posts names the same pairs of signs for bold, italics
+  and struck-through text, the same spoilers, headings and links. Where there is doubt, the
+  preview leaves something plain. Reddit's own page on formatting could not be read while this
+  was written (the site refuses automated readers), so the finer points are **not checked
+  against Reddit**.
+- **Left out:** tables, numbered and bulleted lists (their signs are left as they are, and what
+  stands in an entry is drawn), headings made by underlining a line, quotes and lists inside of
+  each other, and links whose address stands elsewhere in the text.
+- **Only comments and replies**, in the box the app has for writing them in both of its forms. The
+  text of a new post, titles, chat and messages are not touched: the app writes posts in an editor
+  of its own that has buttons for formatting.
+- **A comment longer than 40,000 letters** is drawn plain. Reddit takes none that long.
+- **It can be switched off** inside Reddit, see [Settings](#settings).
+
+How it works, in short: the app's box for comments cannot be handed styled text, so the patch
+works one step below it, at the one place where the app turns any text into the form Android
+draws. Every text on every screen passes there. A text is touched only if it is, letter for
+letter, the one the comment box holds at that moment; everything else is handed back after one
+comparison. That place is the reason this patch is not selected by default.
+
+State of testing: the reading of markdown is tested on its own, and what is drawn from it on a
+simulated Android. The patch was applied to the real app (Reddit 2026.40.0), alone and together
+with the three archive patches and all official Morphe patches for Reddit, and found exactly the
+places it looks for: one where text is made ready, and the comment box in both of its forms. It
+was **not run on a phone**. Not a single comment was ever typed with it: whether the box draws the
+styles, whether the cursor and the selection sit right on a line with a heading or a quote, and
+how it feels while typing fast are all unknown. If patching says the patch was not applied, the
+app's version builds these places differently and the patch needs an update; the app is then
+left exactly as it was.
+
 ## Settings
 
-Everything the three archive patches do can be switched off one by one, inside Reddit, on the
-settings screen of the official Morphe patches: **Reddit's settings → Morphe → Archive**.
+Everything the patches do can be switched off one by one, inside Reddit, on the settings screen
+of the official Morphe patches: **Reddit's settings → Morphe → Archive**. (With the Markdown
+preview patched in as well the page is called "Archive and preview", and with that patch alone
+"Markdown preview".)
 
 | Switch | Off means |
 | --- | --- |
@@ -517,6 +587,7 @@ settings screen of the official Morphe patches: **Reddit's settings → Morphe �
 | "Removed" in the sort menu | The entry is not in a community's sort menu. |
 | Signs in lists | A post from the archive has no sign next to its time. Its title still says what became of it. |
 | Messages | None of the short messages about the archive is shown. |
+| Markdown while writing a comment | A comment you write is drawn as plain text, as without the patch. |
 
 What to know:
 

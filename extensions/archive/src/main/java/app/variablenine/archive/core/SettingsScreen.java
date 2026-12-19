@@ -34,6 +34,7 @@ public final class SettingsScreen {
     static final String KEY = "variablenine_archive_";
 
     static final String TITLE = "Archive";
+    static final String PREVIEW = "Markdown preview";
 
     private SettingsScreen() {
     }
@@ -47,7 +48,7 @@ public final class SettingsScreen {
     public static void add(Object screen) {
         try {
             if (!(screen instanceof PreferenceFragment)) return;
-            if (!Features.profile() && !Features.thread() && !Features.community()) return;
+            if (!archive() && !Features.preview()) return;
             PreferenceFragment fragment = (PreferenceFragment) screen;
             PreferenceScreen root = fragment.getPreferenceScreen();
             if (root == null || root.findPreference(KEY + "screen") != null) return;
@@ -64,14 +65,14 @@ public final class SettingsScreen {
             if (pages) {
                 PreferenceScreen page = fragment.getPreferenceManager().createPreferenceScreen(themed(context));
                 page.setKey(KEY + "screen");
-                page.setTitle(TITLE);
+                page.setTitle(title());
                 page.setSummary(applied());
                 root.addPreference(page);
                 fill(context, page, true);
             } else {
                 PreferenceCategory heading = new PreferenceCategory(context);
                 heading.setKey(KEY + "screen");
-                heading.setTitle(TITLE);
+                heading.setTitle(title());
                 root.addPreference(heading);
                 fill(context, heading, false);
             }
@@ -81,12 +82,23 @@ public final class SettingsScreen {
         }
     }
 
+    private static boolean archive() {
+        return Features.profile() || Features.thread() || Features.community();
+    }
+
+    /** What the page is called, by what is on it. */
+    private static String title() {
+        if (!Features.preview()) return TITLE;
+        return archive() ? TITLE + " and preview" : PREVIEW;
+    }
+
     /** The names of the patches that were applied, for the row that opens the page. */
     private static String applied() {
         StringBuilder names = new StringBuilder();
         if (Features.profile()) names.append("Profile archive");
         if (Features.thread()) names.append(names.length() > 0 ? ", " : "").append("Thread archive");
         if (Features.community()) names.append(names.length() > 0 ? ", " : "").append("Subreddit archive");
+        if (Features.preview()) names.append(names.length() > 0 ? ", " : "").append(PREVIEW);
         return names.toString();
     }
 
@@ -124,6 +136,13 @@ public final class SettingsScreen {
             add(context, part, Switch.COMMUNITY_REMOVED, "\"Removed\" in the sort menu",
                     "An entry that lists nothing but a community's removed and deleted posts.");
         }
+        if (Features.preview()) {
+            PreferenceGroup part = part(context, group, headings, PREVIEW);
+            add(context, part, Switch.PREVIEW, "Markdown while writing a comment",
+                    "A comment you write is drawn the way it will come out, with the signs in grey.");
+        }
+        // The rest is about the archive.
+        if (!archive()) return;
         PreferenceGroup part = part(context, group, headings, "Everywhere");
         if (Features.profile() || Features.community()) {
             add(context, part, Switch.ROW_SIGNS, "Signs in lists",

@@ -225,7 +225,11 @@ class ProfileArchivePatchTest {
 
     @Test
     fun `the bundle offers the patch for Reddit, switched off until someone chooses it`() {
-        assertEquals(3, patches.size)
+        // Three for the archive, and the preview of a comment's markdown (MarkdownPreviewPatchTest).
+        assertEquals(
+            setOf("Profile archive", "Thread archive", "Subreddit archive", "Markdown preview"),
+            patches.map { it.name }.toSet(),
+        )
         // The one for a community's list sends a third party the name of every community somebody reads.
         assertFalse(community.default)
         assertTrue(community.description!!.contains("arctic-shift.photon-reddit.com"))

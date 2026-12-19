@@ -9,6 +9,8 @@ import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.loadPatchesFromJar
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
+import app.variablenine.patches.preview.editorPlaces
+import app.variablenine.patches.preview.textLayouts
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -72,6 +74,8 @@ class ProfileArchiveRealAppTest {
 
     private val community: Patch get() = bundle.single { it.name == "Subreddit archive" }
 
+    private val preview: Patch get() = bundle.single { it.name == "Markdown preview" }
+
     private fun run(apk: File, vararg selected: Patch, out: File? = null) {
         val work = createTempDirectory("archive-real").toFile()
         try {
@@ -97,7 +101,7 @@ class ProfileArchiveRealAppTest {
         try {
             // All the way: the patched app is written out and read again.
             val patched = dir.resolve("patched.apk")
-            run(app, archive, thread, community, out = patched)
+            run(app, archive, thread, community, preview, out = patched)
 
             var calls = emptyList<String>()
             var authorities = emptyList<String?>()
@@ -110,6 +114,9 @@ class ProfileArchiveRealAppTest {
             var menuStart = emptyList<String>()
             var choiceStart = emptyList<String>()
             var switches = emptyMap<String, Int>()
+            // The preview: where a text is made ready to be laid out, and where the editor tells its text.
+            var layouts = emptyList<String>()
+            var editors = emptyList<String>()
             var missingNames = emptyList<String>()
             var ids = emptyMap<String, Boolean>()
             var took = 0L
@@ -142,6 +149,15 @@ class ProfileArchiveRealAppTest {
                     // A switch that is on answers yes before anything else: two instructions more than one that is off.
                     switches = classDefBy("${OURS}core/Features;").methods.filter { it.name.endsWith("Patch") }
                         .associate { it.name to it.implementation!!.instructions.count() }
+
+                    // The places of the preview, found again the way the patch found them, with what stands there now.
+                    layouts = textLayouts().map { place ->
+                        val lines = code(place.made)
+                        "${place.classDef.type}: " + lines.subList(place.index - 2, place.index + 1).joinToString(" | ")
+                    }
+                    editors = editorPlaces().map { place ->
+                        "${place.classDef.type}->${place.method.name}: " + code(place.method)[place.index]
+                    }
 
                     // Found again in the patched app, the way the patch found it. Nothing is left to change.
                     val found = settingsKeeper()
@@ -243,10 +259,26 @@ class ProfileArchiveRealAppTest {
             assertTrue(choiceStart.first().contains("INVOKE_STATIC"), choiceStart.toString())
 
             assertEquals(
-                mapOf("profilePatch" to 4, "threadPatch" to 4, "communityPatch" to 4),
+                mapOf("profilePatch" to 4, "threadPatch" to 4, "communityPatch" to 4, "previewPatch" to 4),
                 switches,
                 "all parts switched on",
             )
+
+            println("Markdown preview, a text is made ready to be laid out in: $layouts")
+            println("Markdown preview, the editor for comments tells its text in:")
+            editors.forEach { println("  $it") }
+            assertEquals(1, layouts.size, "places where a text is made ready to be laid out")
+            val previewCalls = "${OURS}editor/Preview;"
+            assertTrue(
+                Regex(".*: \\d+: INVOKE_STATIC_RANGE v\\d+ ${Regex.escape(previewCalls)}->styled \\| \\d+: MOVE_RESULT_OBJECT v\\d+ \\| \\d+: IPUT_OBJECT v\\d+ v\\d+")
+                    .matches(layouts.single()),
+                layouts.single(),
+            )
+            assertTrue(editors.isNotEmpty(), "places where the editor for comments tells its text")
+            editors.forEach { assertTrue(it.contains("INVOKE_STATIC_RANGE") && it.contains(previewCalls), it) }
+            // Both forms of the editor this version has: the one handed its text, and the one that keeps it.
+            assertTrue(editors.any { it.contains("$previewCalls->value") }, editors.toString())
+            assertTrue(editors.any { it.contains("$previewCalls->state") }, editors.toString())
 
             assertEquals(emptyList(), missingNames, "names the extension relies on and this app does not have")
             assertEquals(mapOf("Posts" to true, "Comments" to true), ids, "ids of the questions by id, as this app has them")

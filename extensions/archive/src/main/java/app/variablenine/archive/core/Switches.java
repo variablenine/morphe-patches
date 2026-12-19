@@ -38,7 +38,9 @@ public final class Switches {
         /** The entry "Removed" in a community's sort menu, and the list it leads to. */
         COMMUNITY_REMOVED("community_removed"),
         /** The short messages about what the archive did not answer or does not have. */
-        MESSAGES("messages");
+        MESSAGES("messages"),
+        /** A comment that is being written is drawn the way its markdown will come out. */
+        PREVIEW("preview");
 
         final String key;
 

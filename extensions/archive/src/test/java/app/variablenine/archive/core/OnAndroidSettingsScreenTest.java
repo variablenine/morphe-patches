@@ -74,6 +74,7 @@ public class OnAndroidSettingsScreenTest {
         Switches.attach(RuntimeEnvironment.getApplication());
         for (Switch which : Switch.values()) Switches.set(which, true);
         FeaturesTesting.applied(true, true, true);
+        FeaturesTesting.preview(true);
     }
 
     @After
@@ -113,14 +114,15 @@ public class OnAndroidSettingsScreenTest {
         assertEquals(3, root.getPreferenceCount());
         Preference page = root.getPreference(2);
         assertTrue(page instanceof PreferenceScreen);
-        assertEquals("Archive", page.getTitle());
-        assertEquals("Profile archive, Thread archive, Subreddit archive", page.getSummary());
+        assertEquals("Archive and preview", page.getTitle());
+        assertEquals("Profile archive, Thread archive, Subreddit archive, Markdown preview", page.getSummary());
         assertEquals(Arrays.asList(
                 "Profile archive [Fill profiles, Sign on a hiding profile]",
                 "Thread archive [Removed and deleted comments, Removed comments nobody answered, "
                         + "Removed and deleted posts, "
                         + "Earlier text of what was edited, Deleted and suspended accounts]",
                 "Subreddit archive [Gone posts in New, \"Removed\" in the sort menu]",
+                "Markdown preview [Markdown while writing a comment]",
                 "Everywhere [Signs in lists, Messages]"), titles((PreferenceGroup) page));
         // Every switch there is has a row, and every row is on and says what it does.
         for (Switch which : Switch.values()) {
@@ -140,7 +142,7 @@ public class OnAndroidSettingsScreenTest {
         assertEquals(3, root.getPreferenceCount());
         Preference heading = root.getPreference(2);
         assertTrue(heading instanceof PreferenceCategory);
-        assertEquals("Archive", heading.getTitle());
+        assertEquals("Archive and preview", heading.getTitle());
         assertEquals(Switch.values().length, ((PreferenceGroup) heading).getPreferenceCount());
         for (int i = 0; i < ((PreferenceGroup) heading).getPreferenceCount(); i++) {
             assertTrue(((PreferenceGroup) heading).getPreference(i) instanceof SwitchPreference);
@@ -150,8 +152,10 @@ public class OnAndroidSettingsScreenTest {
     @Test
     public void onlyWhatWasPatchedInHasASwitch() {
         FeaturesTesting.applied(false, true, false);
+        FeaturesTesting.preview(false);
         Screen screen = open(true);
         Preference page = screen.getPreferenceScreen().getPreference(2);
+        assertEquals("Archive", page.getTitle());
         assertEquals("Thread archive", page.getSummary());
         assertEquals(Arrays.asList(
                 "Thread archive [Removed and deleted comments, Removed comments nobody answered, "
@@ -160,6 +164,17 @@ public class OnAndroidSettingsScreenTest {
                 "Everywhere [Messages]"), titles((PreferenceGroup) page));
         assertNull(row(screen, Switch.PROFILE));
         assertNull(row(screen, Switch.ROW_SIGNS));
+        assertNull(row(screen, Switch.PREVIEW));
+
+        // The preview alone: a page by its name, and nothing about an archive on it.
+        FeaturesTesting.applied(false, false, false);
+        FeaturesTesting.preview(true);
+        page = open(true).getPreferenceScreen().getPreference(2);
+        assertEquals("Markdown preview", page.getTitle());
+        assertEquals("Markdown preview", page.getSummary());
+        assertEquals(Arrays.asList("Markdown preview [Markdown while writing a comment]"),
+                titles((PreferenceGroup) page));
+        FeaturesTesting.preview(false);
 
         // And in an app none of the patches was applied to, the screen stays as it was.
         FeaturesTesting.applied(false, false, false);

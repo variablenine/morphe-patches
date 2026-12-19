@@ -13,6 +13,7 @@ public final class Features {
     static volatile boolean profileOn;
     static volatile boolean threadOn;
     static volatile boolean communityOn;
+    static volatile boolean previewOn;
 
     private Features() {
     }
@@ -32,6 +33,11 @@ public final class Features {
         return communityOn || communityPatch();
     }
 
+    /** The editor for comments, drawn the way its markdown will come out: the patch "Markdown preview". */
+    public static boolean preview() {
+        return previewOn || previewPatch();
+    }
+
     // The patches look these up by their names.
 
     private static boolean profilePatch() {
@@ -43,6 +49,10 @@ public final class Features {
     }
 
     private static boolean communityPatch() {
+        return false;
+    }
+
+    private static boolean previewPatch() {
         return false;
     }
 }
