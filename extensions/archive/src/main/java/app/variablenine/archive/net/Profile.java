@@ -400,17 +400,35 @@ final class Profile {
         }
     }
 
-    static Response load(Interceptor.Chain chain, Request request, String operation) throws IOException {
-        // A question of our own on its way out: see Question.
+    /**
+     * A question of our own on its way out: see {@link Question}.
+     *
+     * @return what to send in the place of the app's request. Null: this is not such a call.
+     */
+    static Request ours() {
         Thread thread = Thread.currentThread();
-        if (thread instanceof Worker) {
-            Worker worker = (Worker) thread;
-            Request ours = worker.sending;
-            if (ours != null) {
-                worker.sending = null;
-                return chain.proceed(ours);
-            }
-        }
+        if (!(thread instanceof Worker)) return null;
+        Worker worker = (Worker) thread;
+        Request ours = worker.sending;
+        worker.sending = null;
+        return ours;
+    }
+
+    /**
+     * Asks Reddit about some things by their ids and waits for the answer, on this
+     * thread, which must be one of {@link Pool}'s.
+     *
+     * @param call a copy of the app's call, which nothing else runs
+     * @return what Reddit says. Null: Reddit did not answer the question.
+     */
+    static LookupAnswer askReddit(okhttp3.Call call, Request request, Feed feed, List<String> ids)
+            throws Exception {
+        return new Question(ids, call).ask(request, feed);
+    }
+
+    static Response load(Interceptor.Chain chain, Request request, String operation) throws IOException {
+        Request ours = ours();
+        if (ours != null) return chain.proceed(ours);
 
         final Plan plan = Plan.of(request, operation);
         if (plan == null) return chain.proceed(request);
@@ -871,15 +889,7 @@ final class Profile {
      */
     private static void note(List<String> asked, LookupAnswer answer, Lookup lookup) {
         Map<String, JSONObject> now = answer.byId;
-        int lastFound = -1;
-        int firstMissing = -1;
-        for (int i = 0; i < asked.size(); i++) {
-            if (now.containsKey(asked.get(i))) lastFound = i;
-            else if (firstMissing < 0) firstMissing = i;
-        }
-        boolean cutShort = firstMissing >= 10 && lastFound < firstMissing && answer.places < asked.size();
-        boolean unplaced = answer.unplaced || !asked.containsAll(now.keySet());
-        boolean open = cutShort || unplaced;
+        boolean open = answer.open(asked);
         for (String id : asked) {
             JSONObject said = now.get(id);
             if (said != null) lookup.now.put(id, said);

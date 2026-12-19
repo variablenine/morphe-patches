@@ -63,7 +63,8 @@ public final class ArchiveInterceptor implements Interceptor {
             return Hydration.any() ? Hydration.guard(chain, request) : chain.proceed(request);
         }
         if ("PostComments".equals(operation) || "GetCommentByIdWithChildren".equals(operation)) {
-            return Features.thread() && Switches.any(Switch.COMMENTS, Switch.EDITS, Switch.NAMES)
+            return Features.thread()
+                    && Switches.any(Switch.COMMENTS, Switch.UNLISTED, Switch.EDITS, Switch.NAMES)
                     ? PostPage.load(chain, request, operation) : chain.proceed(request);
         }
         return chain.proceed(request);

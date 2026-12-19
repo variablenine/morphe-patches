@@ -66,6 +66,8 @@ public class MessagesTest {
         all.add(Messages.nothingMore(NAME, true));
         all.add(Messages.goneOnly(NAME));
         all.add(Messages.noneGone(NAME));
+        all.add(Messages.unlisted(1));
+        all.add(Messages.unlisted(210));
         all.add(Messages.nothingThere(true, -1));
         all.add(Messages.nothingThere(false, -1));
         all.add(Messages.nothingThere(true, 47 * 3600));

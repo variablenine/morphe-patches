@@ -25,6 +25,8 @@ public final class Switches {
         ROW_SIGNS("row_signs"),
         /** Comments that are gone get their text back. */
         COMMENTS("comments"),
+        /** Comments that are gone and that Reddit lists no more are looked for under each post. */
+        UNLISTED("unlisted"),
         /** A post that is gone gets its text back on its page. */
         POST_TEXT("post_text"),
         /** The earlier text of an edited post or comment. */

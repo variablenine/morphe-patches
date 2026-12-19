@@ -32,10 +32,12 @@ private const val DESCRIPTION =
 private const val THREAD_DESCRIPTION =
     "Fills gaps on the page of a post from the Arctic Shift archive: a removed or deleted post " +
         "that Reddit still shows without its text gets the text back; a removed or deleted " +
-        "comment that others answered gets its text and author back; both are marked with what " +
+        "comment gets its text and author back, after a reload also one that nobody answered and " +
+        "that Reddit therefore lists no more; all are marked with what " +
         "happened to them; a post or comment by a deleted account gets the name the archive saw; an " +
         "edited post or comment shows the archive's earlier text below it; suspended accounts are marked. " +
-        "For the posts and comments this concerns, their ids are sent to " +
+        "The id of every post whose comments you open, and the ids of the posts and comments this " +
+        "concerns, are sent to " +
         "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +
         "patch, which also sees your network address. A post or comments that wait for its answer " +
         "are shown up to three seconds later. Not selected by default for that reason." + SWITCHES

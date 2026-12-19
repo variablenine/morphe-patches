@@ -253,6 +253,21 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
             long at = newest;
             return at == 0 ? "{\"data\":[]}" : "{\"data\":[{\"created_utc\":" + at + "}]}";
         }
+        // The comments of one post: the newest first, and "auto" for as many as it hands out at once.
+        String under = url.queryParameter("link_id");
+        if (under != null) {
+            if (!"desc".equals(url.queryParameter("sort")) || !"auto".equals(url.queryParameter("limit"))) {
+                return "{\"data\":null,\"error\":\"bad request\"}";
+            }
+            List<JSONObject> found = new ArrayList<>();
+            for (JSONObject thing : things) {
+                if (("t3_" + under).equals(thing.optString("link_id"))) found.add(thing);
+            }
+            Collections.sort(found, (a, b) -> Long.compare(b.optLong("created_utc"), a.optLong("created_utc")));
+            JSONArray data = new JSONArray();
+            for (int i = 0; i < found.size() && i < 100; i++) data.put(found.get(i));
+            return new JSONObject().put("data", data).toString();
+        }
         String author = url.queryParameter("author");
         // The posts of a community are asked for by its name, in place of a person's.
         String community = url.queryParameter("subreddit");

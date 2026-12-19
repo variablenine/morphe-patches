@@ -117,7 +117,8 @@ public class OnAndroidSettingsScreenTest {
         assertEquals("Profile archive, Thread archive, Subreddit archive", page.getSummary());
         assertEquals(Arrays.asList(
                 "Profile archive [Fill profiles, Sign on a hiding profile]",
-                "Thread archive [Removed and deleted comments, Removed and deleted posts, "
+                "Thread archive [Removed and deleted comments, Removed comments nobody answered, "
+                        + "Removed and deleted posts, "
                         + "Earlier text of what was edited, Deleted and suspended accounts]",
                 "Subreddit archive [Gone posts in New, \"Removed\" in the sort menu]",
                 "Everywhere [Signs in lists, Messages]"), titles((PreferenceGroup) page));
@@ -153,7 +154,8 @@ public class OnAndroidSettingsScreenTest {
         Preference page = screen.getPreferenceScreen().getPreference(2);
         assertEquals("Thread archive", page.getSummary());
         assertEquals(Arrays.asList(
-                "Thread archive [Removed and deleted comments, Removed and deleted posts, "
+                "Thread archive [Removed and deleted comments, Removed comments nobody answered, "
+                        + "Removed and deleted posts, "
                         + "Earlier text of what was edited, Deleted and suspended accounts]",
                 "Everywhere [Messages]"), titles((PreferenceGroup) page));
         assertNull(row(screen, Switch.PROFILE));

@@ -120,6 +120,15 @@ final class Messages {
     }
 
     /**
+     * Comments were found that Reddit no longer lists under a post. They are not put
+     * into a list the app has already: the next one it loads has them.
+     */
+    static String unlisted(int count) {
+        return count == 1 ? "1 more removed comment found. Reload to see it."
+                : count + " more removed comments found. Reload to see them.";
+    }
+
+    /**
      * The archive answered, and has nothing of what is gone on this page. Said so that an
      * empty place is not taken for a patch that does nothing, and with the reason where
      * there is one: the archive has stopped taking in what is new, and how long ago.

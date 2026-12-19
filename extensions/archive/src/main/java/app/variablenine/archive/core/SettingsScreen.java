@@ -107,6 +107,9 @@ public final class SettingsScreen {
             PreferenceGroup part = part(context, group, headings, "Thread archive");
             add(context, part, Switch.COMMENTS, "Removed and deleted comments",
                     "Under a post, they get their text back from the archive.");
+            add(context, part, Switch.UNLISTED, "Removed comments nobody answered",
+                    "Reddit leaves them out of the list. To find them, the archive is asked about "
+                            + "every post whose comments you open.");
             add(context, part, Switch.POST_TEXT, "Removed and deleted posts",
                     "On its page, such a post gets its text back from the archive.");
             add(context, part, Switch.EDITS, "Earlier text of what was edited",

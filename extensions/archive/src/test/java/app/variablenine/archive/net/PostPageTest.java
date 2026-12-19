@@ -42,6 +42,9 @@ public class PostPageTest {
         PostPage.reset();
         app = new MiniApp();
         NoticeTesting.listen();
+        // What Reddit lists no more is looked for behind the app's back, with questions of
+        // its own. That has its own tests, in UnlistedTest.
+        SwitchesTesting.off(Switch.UNLISTED);
         // A post with one comment that is gone and one that answers it.
         sample = new ThreadSample();
         sample.comment(0, null, "c0", "Someone", "hello");
@@ -439,7 +442,7 @@ public class PostPageTest {
         assertTrue(archive.asked.isEmpty());
 
         SwitchesTesting.restore();
-        SwitchesTesting.off(Switch.POST_TEXT);
+        SwitchesTesting.off(Switch.POST_TEXT, Switch.UNLISTED);
         archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said");
         String post = removedPost();
         assertEquals(post, loadPost(post, "t3_post1"));
@@ -451,7 +454,7 @@ public class PostPageTest {
 
     @Test
     public void withEverythingAboutAPostsPageSwitchedOffItsAnswersAreNotEvenRead() throws Exception {
-        SwitchesTesting.off(Switch.COMMENTS, Switch.POST_TEXT, Switch.EDITS, Switch.NAMES);
+        SwitchesTesting.off(Switch.COMMENTS, Switch.UNLISTED, Switch.POST_TEXT, Switch.EDITS, Switch.NAMES);
         // Not one that could be understood: handed on as it came.
         assertEquals("{\"data\":", load("PostComments", "{\"data\":"));
         assertEquals("{\"data\":", loadPost("{\"data\":", "t3_post1"));

@@ -187,6 +187,32 @@ public final class Fate {
         return new Fate(What.MODERATOR.words + ", probably automatically", true, What.AUTOMOD);
     }
 
+    /**
+     * The words for a comment that Reddit does not list under its post, after Reddit was
+     * asked about it by its id.
+     *
+     * @param said what Reddit returned for it. Null: nothing, in an answer that is all there.
+     * @return null if Reddit shows the comment to whoever asks, or if what it says is not understood
+     */
+    static String unlisted(JSONObject said) {
+        switch (said == null ? Now.GONE : ofComment(said)) {
+            case DELETED:
+                return What.DELETED.words;
+            case MODERATOR:
+                return What.MODERATOR.words;
+            case REDDIT:
+                return What.REDDIT.words;
+            case UNATTRIBUTED:
+                return What.UNATTRIBUTED.words;
+            case REMOVED:
+                return What.REMOVED.words;
+            case GONE:
+                return What.GONE.words;
+            default:
+                return null;
+        }
+    }
+
     private static Now ofComment(JSONObject now) {
         String type = text(now, "__typename");
         if (type == null) return Now.UNASKED;

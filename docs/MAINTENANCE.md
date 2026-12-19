@@ -798,11 +798,41 @@ case); how the row for the author's flair looks with the patch's words in it; an
 comment written as archived looks different on screen from one that is not, beyond the missing
 buttons.
 
-Not built: comments that are gone and that nobody answered. Reddit sends nothing for those. It
-would take the archive's list of all comments of a post (`/api/comments/search?link_id=`, which
-was slow and often too busy when it was tried on 2026-12-13, or `/api/comments/tree`), a rule for
-which of them Reddit left out for good (only under a comment whose answers are all loaded, and not
-ones made in the last minutes, which Reddit's own list may not have yet), and a place to put them.
+**Comments that are gone and that nobody answered** (`net/Unlisted.java`). Reddit sends nothing
+for those, so there is no id to ask the archive about. What is done instead, and why:
+
+- **Never waited for.** `PostPage.merge` hands the app Reddit's answer at once. `Unlisted.look`
+  takes note of what the answer lists and starts a job on `Profile.Pool` unless one is running for
+  the post. What a job finds is kept per post for ten minutes (30 posts), a message says so, and
+  `Forest.write(things, leaves, first)` puts it into the next answer for that post.
+- **The archive is asked once per post**: `Records.under`, `/api/comments/search?link_id=…&limit=auto&sort=desc`,
+  which hands out its newest 100 to 1000 comments (measured 2026-12-19: 100 results in 1.6 to
+  1.8 s; one first try answered 422 and the repeat 200). Trouble there is not said and not kept:
+  the next comments that are loaded ask again, within what `ArcticShift` allows.
+- **Reddit decides what is gone.** A comment that is not in Reddit's list may just not be loaded.
+  So Reddit is asked by id, with the same question as for a profile's comments
+  (`LiveCommentsByIds`, through `Profile.askReddit`: a copy of the app's call, on a thread that
+  carries the request to send; `PostPage.load` begins with `Profile.ours()` for that reason). A
+  comment becomes a `Forest.Leaf` only if Reddit returns it as gone (`Fate.unlisted`), or leaves
+  it out of an answer that is all there (`LookupAnswer.open`). One Reddit shows, or of a kind not
+  known here, is left alone.
+- **Which ones Reddit is asked about** (`Forest.missing`): first the ones that would have to be
+  listed if Reddit showed them, because everything is listed under what they answered
+  (`Forest.complete`: no line for more answers under it, and Reddit counts no more answers than
+  are there; the post itself only at the start of its comments, with no further part to come).
+  Then the ones whose parent is listed but may have more answers than are loaded. Oldest first,
+  35 a question, two questions a load, 210 per post while it is kept. Nothing is asked twice.
+- **Where they go** (`Forest.add`): behind the last entry under what they answered, in front of a
+  line for more answers if there is one, with what of ours answers them right behind them. What
+  answered the post goes in only at the start of its comments. Two groups can end at the same
+  place, and then the deeper one is written first. The parent's `childCount` is left as Reddit
+  sent it.
+- **The switch** is `UNLISTED`. Off, `PostPage` does not read the request and nobody is asked.
+  On, the archive learns of every post whose comments are opened, which the description says.
+
+Not seen: what Reddit answers by id about a comment by somebody who blocked the person asking, or
+whom that person blocked. If it leaves such a comment out, it is taken for gone and shown, which
+it should not be. For a profile the same question has the same gap.
 
 ## Subreddit archive
 
@@ -908,6 +938,7 @@ switched or nothing can be read. Each feature asks it where it starts:
 | `PROFILE`, `COMMUNITY_NEW`, `COMMUNITY_REMOVED` | `Profile.Plan.of`, for the first page of a list only. A list that was started goes on as it was started: its cursors are ours or Reddit's, and the other side would not understand them. |
 | `PROFILE_MARK` | `ArchiveInterceptor` |
 | `COMMENTS`, `EDITS`, `NAMES` | `Forest.limit`, right after reading: what is off is not looked for, so not asked about, and nothing is said about it. With all of a page's switches off, `ArchiveInterceptor` does not read the answer at all. |
+| `UNLISTED` | `PostPage.merge`: off, the request is not read, nothing is noted and nobody is asked |
 | `POST_TEXT`, `EDITS`, `NAMES` | `PostText.read`, the same way |
 | `COMMUNITY_REMOVED` | `SortMenu.opened` as well: no entry |
 | `ROW_SIGNS` | `Posts`, where `mediaDomain` is written |

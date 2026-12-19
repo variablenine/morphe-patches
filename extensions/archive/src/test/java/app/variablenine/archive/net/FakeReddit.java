@@ -83,6 +83,8 @@ final class FakeReddit implements Interceptor {
     int status = 200;
     /** Answer with this text, whatever is asked. */
     String canned;
+    /** If set: {@link #canned} is the answer to this operation alone, and the others are answered as ever. */
+    String cannedFor;
 
     /**
      * What Reddit says about a thing that is asked for by its id, by id with t1_ or t3_:
@@ -136,7 +138,7 @@ final class FakeReddit implements Interceptor {
             if (!operation.equals(request.header("X-APOLLO-OPERATION-NAME"))
                     || !id.equals(request.header("X-APOLLO-OPERATION-ID"))) {
                 out = "{\"errors\":[{\"message\":\"header and body disagree\"}],\"data\":null}";
-            } else if (canned != null) {
+            } else if (canned != null && (cannedFor == null || cannedFor.equals(operation))) {
                 out = canned;
             } else if (operation.equals("SubmittedComments")) {
                 takeTime(chain, listDelayMs, false);
