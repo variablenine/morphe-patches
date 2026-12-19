@@ -7,8 +7,8 @@ Add-on patches for [Morphe](https://morphe.software), all for Reddit:
   profile hides and what was removed or deleted, each marked with what happened to it.
 - **[Thread archive](#thread-archive)**, off unless you switch it on: on the page of a post, a
   removed or deleted post gets its text back from the same archive, and so do removed and deleted
-  comments that others answered; deleted accounts get their names back, and an edited comment
-  shows its earlier text.
+  comments that others answered; deleted accounts get their names back, and an edited post or
+  comment shows its earlier text.
 - **[Subreddit archive](#subreddit-archive)**, off unless you switch it on: in a community's list
   of posts sorted by New, removed and deleted posts stand where they stood, each marked with what
   happened to it, and the sort menu gets an entry "Removed" that lists nothing but those.
@@ -331,6 +331,8 @@ archive:
 - **An edited comment** gets, below its text and a line, the text the archive has, if the archive
   first looked before the last edit and its text is another one. The line above it says how soon
   after posting the archive first saw the comment.
+- **An edited post** gets the same: Reddit's text of today stays where it is, and below it and a
+  line stands the text the archive has from before the last edit.
 
 What to know before switching it on:
 
@@ -346,7 +348,7 @@ What to know before switching it on:
   post is not known; see the state of testing below.
 - **Only text is brought back.** A removed picture, video or link post has no text to fill in.
 - **The archive has one earlier text at most**, the one from its first look. That is not a history
-  of every edit. A comment that was edited before the archive first looked shows nothing.
+  of every edit. A post or comment that was edited before the archive first looked shows nothing.
 - **The archive does not have everything.** A post or comment that was removed within seconds may
   have been gone before the archive looked. Its place then stays empty. Where the archive has none
   of the comments that are gone on a page, or no text for a post, a message says so.
@@ -364,7 +366,7 @@ What to know before switching it on:
   it unless Reddit says that the post is not marked as mature, and a text the archive marks as
   mature is not added either.
 - **What is sent where.** For the posts and comments this concerns (the gone ones, the comments by
-  deleted accounts, the edited comments), their ids are sent to `arctic-shift.photon-reddit.com`, a service
+  deleted accounts, the edited posts and comments), their ids are sent to `arctic-shift.photon-reddit.com`, a service
   not run by Reddit or by the authors of this patch. It also sees your network address, and from
   the ids it can tell which post you are reading. Nothing about your account is sent. Reddit gets
   no request it would not get without the patch.

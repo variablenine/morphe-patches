@@ -723,6 +723,15 @@ What is its own:
   not replace the text, which the mapper takes from `content` whatever the category
   (`GqlPostToLinkDomainModelMapper`). `PostsByIds` is not in the patch's list of requests the app
   must still make: without it the comments still work.
+- **The earlier text of an edited post.** The same answer to `PostsByIds`, where the post has its
+  text and an `editedAt`: `PostText` then reads it as `edited` and the archive is asked for the
+  post by id. Its text is put below Reddit's in `content.richtext` (a line, a note in italics,
+  the text), by the rule for an edited comment: only if the archive first looked
+  (`retrieved_on`) before `editedAt`, and only if the words differ. `markdown`, `html` and
+  `preview` stay Reddit's. Nothing is missing from such a post, so nothing is said when the
+  archive is late, gives no answer or has no earlier text. The cost: every edited post that is
+  opened is one question to the archive, and waits up to 3 s for it. The app's parser read such
+  an answer (`thread-post-edited.json`) on 2026-12-19; on a phone it is not seen yet.
 - **When the archive has nothing.** Comments are gone, the archive answered, and none of them
   is in it; or a post's text is gone and the archive has no text for it. `PostPage` then shows
   `Messages.nothingThere`, so that an empty place is not taken for a patch that does nothing. For
@@ -746,7 +755,16 @@ What is its own:
   where it sets `includeDeletedPosts`, they carry no author and no content, and the app builds
   the post for them itself with its own "[Deleted]" (`mapDeletedPost`). Filling one means writing
   a whole `SubredditPost` in its place, some 25 fields the app insists on, with the archive's word
-  for all of them. Not done until a report from a phone says that this is the form Reddit uses.
+  for all of them. Not done, and in 2026.40.0 there is nothing to fill: the app never sets
+  `includeDeletedPosts`. `PostsByIds` is built in two places (`data/remote/h.java` and
+  `data/remote/g.java`); one passes the value of a parameter whose only caller
+  (`RedditLinkRepository`, `getRemoteLinks`) passes false, the other leaves it out, and
+  `HomeFeedPostsByIds` passes false. Without it the app asks for no field of such a post, so at
+  most the bare `__typename` comes back, which the app cannot show at all ("Either
+  postContentFragment or deletedPostFragment must be present"). A deleted post that the app
+  shows with "[deleted]" where its text was is therefore the other form, a `SubredditPost`
+  without text, which is filled. Checked by reading the decompiled app on 2026-12-19; look again
+  when the app's version moves.
 - **Guards.** `RowCheck.kt` checks the `thread` lines of `gql/Written.java` against the app while
   patching: the reading code of a comment, of its text, of its author (read in two goes) and of
   the author's flair, and of a post's content. `ForestTest` and `PostTextTest` hold those lines

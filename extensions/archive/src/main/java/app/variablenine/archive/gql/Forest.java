@@ -507,9 +507,9 @@ public final class Forest {
     }
 
     /**
-     * The line above the earlier text. It says when the archive first looked, which is
-     * all that is known: its text is from that look, or, for a comment that was gone at
-     * that look and back at the next, from a day and a half later.
+     * The line above the earlier text, of a comment or of a post. It says when the archive
+     * first looked, which is all that is known: its text is from that look, or, for a comment
+     * that was gone at that look and back at the next, from a day and a half later.
      */
     static String seen(Thing thing) {
         long after = thing.retrieved - thing.created;
@@ -519,7 +519,8 @@ public final class Forest {
         else if (after < 90 * 60) span = Math.round(after / 60.0) + " minutes";
         else if (after < 36 * 3600) span = Math.round(after / 3600.0) + " hours";
         else span = Math.round(after / 86400.0) + " days";
-        return "Earlier text, from the archive, which first saw this comment " + span + " after it was posted:";
+        return "Earlier text, from the archive, which first saw this " + (thing.post ? "post " : "comment ") + span
+                + " after it was posted:";
     }
 
     /**

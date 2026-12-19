@@ -354,4 +354,45 @@ public class PostPageTest {
         eventuallySaid(1);
         assertEquals(Collections.singletonList("Arctic Shift has no text for this post."), NoticeTesting.said());
     }
+
+    @Test
+    public void anEditedPostGetsTheArchivesEarlierTextBelowItsOwn() throws Exception {
+        archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said at first");
+        String reddit = PostTextTest.answer(PostTextTest.editedPost("what the post says now"));
+        String out = loadPost(reddit, "t3_post1");
+        MiniApp.sample("thread-post-edited.json", out);
+        assertEquals("what the post says now", bodyOf(out));
+        String drawn = new JSONObject(out).getJSONObject("data").getJSONArray("postsInfoByIds").getJSONObject(0)
+                .getJSONObject("content").getString("richtext");
+        assertTrue(drawn, drawn.contains("what the post says now"));
+        assertTrue(drawn, drawn.contains("which first saw this post 5 seconds after it was posted:"));
+        assertTrue(drawn, drawn.contains("what the post said at first"));
+        assertEquals(1, archive.asked.size());
+        assertEquals("post1", archive.asked.get(0).queryParameter("ids"));
+        assertTrue(NoticeTesting.said().isEmpty());
+    }
+
+    @Test
+    public void nothingIsSaidAboutAnEditedPostTheArchiveHasNothingFor() throws Exception {
+        String reddit = PostTextTest.answer(PostTextTest.editedPost("what the post says now"));
+        // The archive does not know the post.
+        assertEquals(reddit, loadPost(reddit, "t3_post1"));
+        // It knows it, and looked after the change.
+        archive.post("post2", THEN, "Alice", "A title").put("retrieved_on", THEN + 7200);
+        String other = PostTextTest.answer(PostTextTest.editedPost("what the post says now").put("id", "t3_post2"));
+        assertEquals(other, loadPost(other, "t3_post2"));
+        // It gives no answer.
+        archive.mode = "down";
+        String third = PostTextTest.answer(PostTextTest.editedPost("what the post says now").put("id", "t3_post3"));
+        assertEquals(third, loadPost(third, "t3_post3"));
+        // Or none in time.
+        archive.mode = "ok";
+        PostPage.waitNs = 150_000_000L;
+        archive.hold();
+        String fourth = PostTextTest.answer(PostTextTest.editedPost("what the post says now").put("id", "t3_post4"));
+        assertEquals(fourth, loadPost(fourth, "t3_post4"));
+        archive.release();
+        Thread.sleep(200);
+        assertTrue(NoticeTesting.said().toString(), NoticeTesting.said().isEmpty());
+    }
 }

@@ -152,7 +152,9 @@ final class PostPage {
     }
 
     /**
-     * The post itself, where Reddit shows it without its text.
+     * The post itself, where Reddit shows it without its text, or with a text that was
+     * edited. Nothing is said about an edited post the archive has nothing for: nothing
+     * of it is missing.
      *
      * @return the answer for the app. Null: Reddit's answer as it is.
      */
@@ -175,9 +177,10 @@ final class PostPage {
             public Records.Post call() {
                 return Records.post(call, id);
             }
-        }, chain, Messages.POST_LATE);
+        }, chain, post.edited ? null : Messages.POST_LATE);
         if (found == null) return null;
         if (found.thing == null) {
+            if (post.edited) return null;
             if (found.trouble != null) Notice.show(said(found.trouble, false));
             else nothingThere(false);
             return null;
@@ -186,7 +189,7 @@ final class PostPage {
         if (found.thing.over18 && !Viewer.mature()) return null;
         String out = post.write(found.thing);
         // The archive knows the post and has no text of it: gone before it looked, or never there.
-        if (out == null) Notice.show(Messages.nothingThere(false, -1));
+        if (out == null && !post.edited) Notice.show(Messages.nothingThere(false, -1));
         return out;
     }
 

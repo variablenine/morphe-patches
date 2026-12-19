@@ -12,8 +12,10 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -235,6 +237,84 @@ public class PostTextTest {
         Set<String> names = new TreeSet<>();
         for (Iterator<String> keys = content.keys(); keys.hasNext(); ) names.add(keys.next());
         assertEquals(listed, names);
+    }
+
+    /** A post with its text, which Reddit says was changed an hour after it was posted. */
+    public static JSONObject editedPost(String words) throws Exception {
+        return post(null, emptied(words)).put("editedAt", "2027-01-15T09:00:00.000000+0000");
+    }
+
+    /** What the app draws of a post's text: the words of every paragraph, a line as {@code <hr>}. */
+    private static List<String> drawn(JSONObject post) throws Exception {
+        JSONArray blocks = new JSONObject(post.getJSONObject("content").getString("richtext")).getJSONArray("document");
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < blocks.length(); i++) {
+            JSONObject block = blocks.getJSONObject(i);
+            if ("hr".equals(block.getString("e"))) out.add("<hr>");
+            else out.add(block.getJSONArray("c").getJSONObject(0).getString("t"));
+        }
+        return out;
+    }
+
+    @Test
+    public void anEditedPostShowsTheTextTheArchiveSawBeforeTheEdit() throws Exception {
+        JSONObject before = editedPost("the words of today");
+        PostText read = PostText.read(answer(before));
+        assertNotNull(read);
+        assertTrue(read.edited);
+        JSONObject after = written(answer(before), record("the words of **then** &amp; more.\n\nAnd a second paragraph."));
+        assertEquals(Arrays.asList("the words of today", "<hr>",
+                "Earlier text, from the archive, which first saw this post 5 seconds after it was posted:",
+                "the words of then & more.", "And a second paragraph."), drawn(after));
+
+        // Reddit's text stays the post's text wherever it is used as plain text, and nothing else changes.
+        JSONObject content = after.getJSONObject("content");
+        assertEquals("the words of today", content.getString("markdown"));
+        assertEquals("the words of today", content.getString("preview"));
+        assertEquals(before.getJSONObject("content").getString("html"), content.getString("html"));
+        before.remove("content");
+        after.remove("content");
+        assertEquals(before.toString(), after.toString());
+
+        // A post whose text is gone is not one of these.
+        assertFalse(PostText.read(answer(post("MODERATOR", emptied("[removed]")))).edited);
+    }
+
+    @Test
+    public void anEditedPostStaysAsItIsWithoutAnEarlierText() throws Exception {
+        String reddit = answer(editedPost("the words of today"));
+        PostText read = PostText.read(reddit);
+        // The archive first looked after the change: its text is the one of today, however it is written down.
+        assertNull(read.write(Thing.post(record("the words of then").put("retrieved_on", THEN + 3600))));
+        assertNull(read.write(Thing.post(record("the words of then").put("retrieved_on", THEN + 7200))));
+        // It does not say when it looked.
+        assertNull(read.write(Thing.post(record("the words of then").put("retrieved_on", JSONObject.NULL))));
+        // The same words.
+        assertNull(read.write(Thing.post(record("the  words of\ntoday"))));
+        // Nothing where the text was, or nothing at all.
+        assertNull(read.write(Thing.post(record("[removed]"))));
+        assertNull(read.write(Thing.post(record(""))));
+        assertNull(read.write(Thing.post(record(null))));
+        assertNull(read.write(null));
+        // Another post.
+        assertNull(read.write(Thing.post(record("the words of then").put("id", "post2"))));
+    }
+
+    @Test
+    public void aPostWithItsTextIsNotReadUnlessRedditSaysItWasEditedAndSendsATextToDraw() throws Exception {
+        assertNull(PostText.read(answer(post(null, emptied("words")))));
+        assertNull(PostText.read(answer(post(null, emptied("words")).put("editedAt", JSONObject.NULL))));
+        assertNull(PostText.read(answer(post(null, emptied("words")).put("editedAt", "some time ago"))));
+        assertNull(PostText.read(answer(post(null, emptied("words")).put("editedAt", true))));
+        JSONObject plain = emptied("words");
+        plain.put("richtext", JSONObject.NULL);
+        assertNull(PostText.read(answer(post(null, plain).put("editedAt", "2027-01-15T09:00:00.000000+0000"))));
+        // A text to draw that is not what the app expects there is left as it is.
+        JSONObject odd = emptied("words");
+        odd.put("richtext", "not a document");
+        PostText read = PostText.read(answer(post(null, odd).put("editedAt", "2027-01-15T09:00:00.000000+0000")));
+        assertNotNull(read);
+        assertNull(read.write(Thing.post(record("other words"))));
     }
 
     @Test

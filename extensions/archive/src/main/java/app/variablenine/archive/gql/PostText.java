@@ -1,11 +1,13 @@
 package app.variablenine.archive.gql;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
 import java.util.List;
 
 import app.variablenine.archive.core.Text;
+import app.variablenine.archive.core.Times;
 import app.variablenine.archive.shift.ArcticShift;
 import app.variablenine.archive.shift.Thing;
 
@@ -17,6 +19,9 @@ import app.variablenine.archive.shift.Thing;
  *
  * <p>Nothing else of the answer is touched. The post stays marked as Reddit marks it,
  * so the app goes on saying that it was removed.</p>
+ *
+ * <p>A post that has its text and was edited is read as well ({@link #edited}): the text
+ * the archive has from before the change is put below Reddit's, which stays as it is.</p>
  *
  * <p>Left alone: a post Reddit answers about with a note that it is deleted
  * ({@code DeletedSubredditPost}, {@code DeletedProfilePost}) instead of with the post.
@@ -39,6 +44,13 @@ public final class PostText {
     private final String media;
     /** Whether Reddit names the author. */
     private final boolean named;
+    /** For an edited post: where the text is that the app draws. */
+    private final int[] rich;
+    /** For an edited post: when Reddit says the text was last changed, in seconds. */
+    private final long changed;
+
+    /** Whether this is a post with its text, which was edited. Nothing is missing from it. */
+    public final boolean edited;
 
     /** The post's id, without t3_. */
     public final String id;
@@ -46,7 +58,7 @@ public final class PostText {
     public final Boolean mature;
 
     private PostText(String text, int[] content, String id, Boolean mature, String category, String left,
-                     String media, boolean named) {
+                     String media, boolean named, int[] rich, long changed) {
         this.text = text;
         this.content = content;
         this.id = id;
@@ -55,12 +67,15 @@ public final class PostText {
         this.left = left;
         this.media = media;
         this.named = named;
+        this.rich = rich;
+        this.changed = changed;
+        this.edited = rich != null;
     }
 
     /**
      * @param text Reddit's answer
-     * @return null unless the answer is about one post, which is there, is gone for others,
-     * and has no text
+     * @return null unless the answer is about one post, which is there, and either is gone
+     * for others and has no text, or has its text and was edited
      */
     public static PostText read(String text) {
         JsonText.check(text);
@@ -82,8 +97,9 @@ public final class PostText {
             int[] markdown = JsonText.member(text, content, "markdown");
             left = string(text, markdown);
             // A text that is there is Reddit's to show, whatever else it says about the post.
+            // What can be added is what it said before it was changed.
             if (left == null ? markdown != null && !JsonText.isNull(text, markdown) : !Fate.isPlaceholder(left)) {
-                return null;
+                return left == null ? null : edited(text, post, content, id, left);
             }
             int[] kept = JsonText.member(text, content, "richtextMedia");
             if (kept != null) media = text.substring(kept[0], kept[1]);
@@ -95,7 +111,21 @@ public final class PostText {
         // A post without a text that nobody took down is a post without a text.
         if (category == null && !placeholder) return null;
 
-        return new PostText(text, content, id, mature(text, post), category, left, media, named(text, post));
+        return new PostText(text, content, id, mature(text, post), category, left, media, named(text, post),
+                null, 0);
+    }
+
+    /** A post with its text. Null unless Reddit says when it was edited and sends a text to draw. */
+    private static PostText edited(String text, int[] post, int[] content, String id, String now) {
+        long changed;
+        try {
+            changed = Times.parse(string(text, JsonText.member(text, post, "editedAt")));
+        } catch (RuntimeException e) {
+            return null;
+        }
+        int[] rich = JsonText.member(text, content, "richtext");
+        if (string(text, rich) == null) return null;
+        return new PostText(text, content, id, mature(text, post), null, now, null, true, rich, changed);
     }
 
     private static Boolean mature(String text, int[] post) {
@@ -118,7 +148,8 @@ public final class PostText {
     /**
      * @param post what the archive has of the post. Null: nothing.
      * @return the answer with the archive's text in it. Null: the archive has no text for
-     * this post, and the answer stays as it is.
+     * this post, or for an edited post none from before the change, and the answer stays
+     * as it is.
      */
     public String write(Thing post) throws Exception {
         if (post == null || !post.post || !id.equals(post.id)) return null;
@@ -126,6 +157,7 @@ public final class PostText {
         // Taken down before the archive looked: it has the same nothing that Reddit has.
         // The same goes for a post that never had a text: a picture, a link.
         if (stored == null || stored.trim().isEmpty() || Fate.isPlaceholder(stored)) return null;
+        if (edited) return earlier(post);
 
         String label = "[" + Fate.inPlace(category, false, false, left) + "]";
         String note = label + " Text from the archive.";
@@ -143,6 +175,33 @@ public final class PostText {
 
         Splice splice = new Splice(text);
         splice.put(content, written.toString());
+        return splice.done();
+    }
+
+    /**
+     * Puts the archive's text below Reddit's, under a line that says where it is from.
+     * The rule is the one for an edited comment ({@link Forest}): only if the archive
+     * first looked before the text was last changed, and only if its words differ.
+     */
+    private String earlier(Thing post) throws Exception {
+        if (post.retrieved <= 0 || post.retrieved >= changed) return null;
+        if (Forest.same(left, post.selftext)) return null;
+        JSONObject document;
+        try {
+            document = new JSONObject(string(text, rich));
+        } catch (Exception e) {
+            return null;
+        }
+        JSONArray blocks = document.optJSONArray("document");
+        if (blocks == null) return null;
+
+        blocks.put(new JSONObject().put("e", "hr"));
+        blocks.put(RichText.note(Forest.seen(post)));
+        JSONArray before = RichText.blocksOf(null, post.selftext);
+        for (int i = 0; i < before.length(); i++) blocks.put(before.get(i));
+
+        Splice splice = new Splice(text);
+        splice.put(rich, JSONObject.quote(document.toString()));
         return splice.done();
     }
 
