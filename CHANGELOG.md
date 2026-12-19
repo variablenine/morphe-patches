@@ -1,3 +1,9 @@
+## [2.2.0](https://github.com/variablenine/morphe-patches/compare/v2.1.1...v2.2.0) (2026-12-19)
+
+### ✨ New Features
+
+* **Reddit - Thread archive:** Fill gaps in a post's comments from the archive ([d0b8186](https://github.com/variablenine/morphe-patches/commit/d0b818622b2a0cd385e34e5934da9e6ce8fd6f45))
+
 ## [2.1.1](https://github.com/variablenine/morphe-patches/compare/v2.1.0...v2.1.1) (2026-12-13)
 
 ### 🐛 Bug Fixes
