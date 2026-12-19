@@ -66,21 +66,37 @@ public final class RichText {
      */
     public static String document(String note, String markdown) {
         try {
-            return document(note, markdown, true);
+            return new JSONObject().put("document", blocksOf(note, markdown)).toString();
+        } catch (Throwable t) {
+            // Nothing in there can fail for a reason that is known. If it does: no text at all.
+            return "{\"document\":[]}";
+        }
+    }
+
+    /**
+     * The same as the list a document holds, for a text that is added to a document
+     * which is there already. Never null and never throws.
+     */
+    static JSONArray blocksOf(String note, String markdown) {
+        try {
+            return blocks(note, markdown, true);
         } catch (Throwable t) {
             try {
-                return document(note, markdown, false);
+                return blocks(note, markdown, false);
             } catch (Throwable again) {
-                // Nothing in there can fail for a reason that is known. If it does: no text at all.
-                return "{\"document\":[]}";
+                return new JSONArray();
             }
         }
     }
 
     /** @param marked whether the marks of markdown are read. Without, the text is written as plain paragraphs. */
     static String document(String note, String markdown, boolean marked) throws Exception {
+        return new JSONObject().put("document", blocks(note, markdown, marked)).toString();
+    }
+
+    private static JSONArray blocks(String note, String markdown, boolean marked) throws Exception {
         JSONArray blocks = new JSONArray();
-        if (note != null && !note.isEmpty()) blocks.put(paragraph(new JSONArray().put(text(note, ITALIC))));
+        if (note != null && !note.isEmpty()) blocks.put(note(note));
         String text = markdown == null ? "" : markdown;
         if (text.length() > LONGEST) text = text.substring(0, LONGEST);
         text = Text.unescape(text);
@@ -93,7 +109,12 @@ public final class RichText {
             }
         }
         if (blocks.length() == 0) blocks.put(paragraph(new JSONArray().put(text("", 0))));
-        return new JSONObject().put("document", blocks).toString();
+        return blocks;
+    }
+
+    /** A line of ours, in italics. It is not read as markdown. */
+    static JSONObject note(String words) throws Exception {
+        return paragraph(new JSONArray().put(text(words, ITALIC)));
     }
 
     private static List<String> lines(String text) {

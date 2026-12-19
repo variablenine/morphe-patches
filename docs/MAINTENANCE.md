@@ -13,6 +13,7 @@ never contain code copied from them. It holds three patches:
 | `Duet reminders` | YouTube | `com.google.android.youtube` | merges the extension, adds a provider, a notification listener service and `<queries>` entries to the manifest |
 | `Duet reminders` | Reddit | `com.reddit.frontpage` | the same |
 | `Profile archive` | Reddit | `com.reddit.frontpage` | merges its own extension, adds a provider, adds one call to the app's network library, and one at the end of every constructor of the app's keeper of settings. Not selected by default. |
+| `Thread archive` | Reddit | `com.reddit.frontpage` | the same extension and the same changes as `Profile archive`, each made once whichever of the two is chosen; switches on another part of the extension. Not selected by default. |
 
 The Duet reminders patches match **no code of the apps** (no fingerprints), so an app update cannot
 break them. What can break them is a change on the Morphe side. That is what the upstream check
@@ -70,9 +71,10 @@ Layout:
    every release ("Key changed"). That is what silently broke updates of the 1.x fork.
 7. Never force-push `main`, never rewrite or delete release commits or tags, never edit
    `patches-bundle.json`, `patches-list.json` or `CHANGELOG.md` by hand.
-8. **Profile archive stays off by default** (`default = false`), and its description keeps saying
-   where it sends what. It tells a third party which profiles a person looks at. That is for each
-   person to switch on, not for an update to switch on for them.
+8. **Profile archive and Thread archive stay off by default** (`default = false`), and their
+   descriptions keep saying where they send what. They tell a third party which profiles a person
+   looks at, and which posts a person reads. That is for each person to switch on, not for an
+   update to switch on for them.
 9. **Profile archive shows nobody what their app would not show them.** What it adds keeps to the
    app's own answer about mature content and to Reddit's own answer about each post. Where one of
    the two is missing it adds less, never more. The rule is written out under
@@ -696,6 +698,63 @@ one by one, so they all stand.
   maker changed that layout was not looked at.
 - What Android says about the app's process when the app is in a split screen or in a small
   floating window. On that depends whether a message is shown there.
+
+## Thread archive
+
+The second patch built on the extension of Profile archive. Everything under "Profile archive"
+about the interceptor, the keeper of settings, the archive client and the rules holds here too.
+What is its own:
+
+- **One extension, two switches.** `core/Features.java` has one method per patch that says whether
+  its part is on (`profilePatch()`, `threadPatch()`), built to say no. Each patch, as the last
+  thing it does, puts `const/4 v0, 1; return v0` in front of its method (`ProfileArchivePatch.kt`,
+  `archivePatch()`). The interceptor asks before it hands a request to a part, so a part nobody
+  chose does nothing and loads none of its classes. Each patch does all the shared changes itself
+  and leaves alone what is there already, so either can be chosen alone, both together, and an
+  app can be patched again. The extension is built without a shrinker, which is what keeps the
+  two methods apart from their callers. `ProfileArchivePatchTest` checks the switches on the
+  bundle as it is released, and the real-app test on the real app.
+- **The requests.** `PostComments` (the comments of a post, and each further part of them) and
+  `GetCommentByIdWithChildren` (one comment and what answers it). `net/PostPage.java` lets Reddit
+  answer first, reads the answer with `gql/Forest.java`, asks the archive by id
+  (`shift/Records.java`, at most 300 ids in one question) and waits up to 3 s for it. A question
+  that takes longer is not given up: its answer is remembered for the next load. Whatever goes
+  wrong, the app gets Reddit's answer as it was sent.
+- **Which comment a gap is.** Reddit sends a gone comment that has answers as a `DeletedComment`
+  without its id. The entry that answers it, the next one a step deeper, names what it answers
+  (`parentId`), and that is the gap's id. A gap without such an entry stays as it is, and so does
+  one whose id another entry already goes by.
+- **What is written.** A gap becomes a whole `Comment`. It is written as not removed
+  (`isRemoved: false`, no `removedByCategory`), because the app replaces the text of a comment that
+  is marked as removed, whatever text came with it (`afa.a` in 2026.40.0); what became of it
+  stands in front of the text instead. It is written with `isArchived: true`, which is how Reddit
+  marks a comment too old to vote on or answer: the app then offers neither (`nq9.e` and
+  `e0.java:343` in 2026.40.0). The app draws a comment from `content.richtext`, a JSON text
+  inside the JSON, so the archive's markdown is turned into that form (`gql/RichText.java`).
+  Everything else in Reddit's answer is handed on character for character (`gql/Splice.java`).
+- **Guards.** `RowCheck.kt` checks the `thread` lines of `gql/Written.java` against the app while
+  patching: the reading code of a comment, of its text, of its author (read in two goes) and of
+  the author's flair. `ForestTest` holds those lines against what is really written.
+- **Trying the app's own code.** As under "Trying the app's own reading code": `run.sh
+  PostComments <file>` reads an answer with the app's parser. For this patch the app's mapper was
+  run as well (the class `GqlCommentToCommentDomainModelMapper`), which showed what the app makes
+  of each kind of entry: a filled gap arrives as a comment with its text, author and
+  `archived=true`; an author written with an empty id is taken (a JSON null there becomes the
+  word "null").
+
+Never seen, on top of the list above: what Reddit's servers send for a removed comment to somebody
+who is neither its author nor a moderator (a gap, or a comment marked as removed with a
+placeholder for its text: both are handled); whether every further part of the comments comes
+without a word about the post (the mark for mature content is remembered per post for that
+case); how the row for the author's flair looks with the patch's words in it; and whether a
+comment written as archived looks different on screen from one that is not, beyond the missing
+buttons.
+
+Not built: comments that are gone and that nobody answered. Reddit sends nothing for those. It
+would take the archive's list of all comments of a post (`/api/comments/search?link_id=`, which
+was slow and often too busy when it was tried on 2026-12-13, or `/api/comments/tree`), a rule for
+which of them Reddit left out for good (only under a comment whose answers are all loaded, and not
+ones made in the last minutes, which Reddit's own list may not have yet), and a place to put them.
 
 ## Local building without a GitHub token
 
