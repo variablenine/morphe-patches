@@ -44,6 +44,9 @@ public final class ArchiveInterceptor implements Interceptor {
         if ("SubmittedComments".equals(operation) || "SubmittedPostsFeedSdui".equals(operation)) {
             return Features.profile() ? Profile.load(chain, request, operation) : chain.proceed(request);
         }
+        if ("UserProfileDetails".equals(operation)) {
+            return Features.profile() ? ProfileHead.load(chain, request) : chain.proceed(request);
+        }
         if ("SubredditFeedSdui".equals(operation)) {
             return Features.community() ? Profile.load(chain, request, operation) : chain.proceed(request);
         }

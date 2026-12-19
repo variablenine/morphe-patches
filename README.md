@@ -54,6 +54,11 @@ back where they would have been:
   archive has of it.
 - Every row that comes from the archive starts with a note in square brackets that says what is
   known about it.
+- At the top of a profile, the name gets a 🙈 behind it where Reddit says that the person keeps
+  posts or comments off their profile. That is Reddit's own word, which the app otherwise uses
+  only for the text on an empty list; nothing is asked or sent for it. It does not say how much is
+  hidden: everything, one community, or only what is for adults. Your own profile is never
+  marked.
 
 | The note | What it means |
 |---|---|

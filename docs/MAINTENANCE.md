@@ -819,6 +819,17 @@ the keeper of settings, the archive client and the rules holds here too; its swi
   `gql/Posts.java` writes them; the one difference is `detailsString`, which in a community's
   list is the author ("u/name"). The app compares it with `authorName` to decide between a row
   of a person and a row that names a community (`qvu.w()` in 2026.40.0).
+- **The sign at the top of a profile.** Profile archive also takes `UserProfileDetails`
+  (`net/ProfileHead.java`, `gql/ProfileHeader.java`): where `isProfileContentFiltered` is true
+  it writes the sign behind `profileInfo.title`, or behind the user name where the title is
+  blank, because the header shows the title and falls back to the name
+  (`ProfileHeaderUiModelMapper` in 2026.40.0). Not for the person's own profile (`Own.is`), since
+  the page on which a profile is edited may be filled from the same answer and a sign in the
+  title could be saved to Reddit. The request is not in the patch's list of requests the app
+  must still make: without it the lists still work. The app's parser read a marked answer
+  (`profile-header-marked.json`) on 2026-12-19; on a phone it is not seen. Not done: a sign next
+  to names elsewhere (comments, rows), which would mean asking Reddit about every author on a
+  page.
 - **The sign in a post's row.** `Fate.mark` is one emoji for what the note says. `Posts.java`
   writes it as `mediaDomain` of the `MetadataCell`, and the post's own address on Reddit
   (`Posts.place`, taken only from a path the archive stores) as `mediaPath`. Why there: the row's
