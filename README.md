@@ -11,7 +11,7 @@ Add-on patches for [Morphe](https://morphe.software), all for Reddit:
   shows its earlier text.
 - **[Subreddit archive](#subreddit-archive)**, off unless you switch it on: in a community's list
   of posts sorted by New, removed and deleted posts stand where they stood, each marked with what
-  happened to it.
+  happened to it, and the sort menu gets an entry "Removed" that lists nothing but those.
 
 They are made to be used **together with the official Morphe patches**, not instead of them. This
 bundle contains nothing else.
@@ -348,7 +348,14 @@ What to know before switching it on:
 - **The archive has one earlier text at most**, the one from its first look. That is not a history
   of every edit. A comment that was edited before the archive first looked shows nothing.
 - **The archive does not have everything.** A post or comment that was removed within seconds may
-  have been gone before the archive looked. Its place then stays empty.
+  have been gone before the archive looked. Its place then stays empty. Where the archive has none
+  of the comments that are gone on a page, or no text for a post, a message says so.
+- **The archive can be behind.** It normally has a post or comment within minutes, but now and
+  then it stops taking in what is new for hours or days (on 2026-12-19 its newest comment was 33
+  hours old). Nothing newer than that can be filled until it has caught up. The message then
+  says so: "Arctic Shift has none of these. It is 33 hours behind." To learn how far behind it is,
+  the patch asks the archive for its newest comment, at most once in ten minutes and only after a
+  page where it found nothing.
 - **A post or its comments can appear up to three seconds later.** The archive can only be asked
   once Reddit has said what is missing. A page with nothing to ask about is not held up at all. If the
   archive has not answered after three seconds, the comments are shown as Reddit sent them, a
@@ -377,8 +384,8 @@ can read, for a post the one of the two described above. If patching says the pa
 ## Subreddit archive
 
 For Reddit only, and **not selected unless you switch it on** when you patch. It can be chosen
-with or without the other two. It works on the list of posts of a community (a subreddit), and
-only where that list is sorted by **New**.
+with or without the other two. It works on the list of posts of a community (a subreddit): where
+that list is sorted by **New**, and under an entry **Removed** that it adds to the sort menu.
 
 What it does there, from the [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift)
 archive:
@@ -393,11 +400,28 @@ archive:
   therefore asked of Reddit by id, the way the app does it for its own rows, and a post that Reddit
   answers about as an ordinary post is left out. So is every post while Reddit does not answer.
 
+- **The sort menu of a community gets an entry "Removed"**, below "New". It lists nothing but
+  the removed and deleted posts of the community, newest first, for as far back as the archive
+  goes and Reddit still answers about the posts. A message says "Only removed posts of r/name."
+  when such a list is loaded, because **the bar above the list goes on saying "New"**: to
+  the app, the entry is a second "New". Choosing any entry of the menu, "New" included, ends it,
+  and so does leaving the community's page. The entry has the picture of the app's "Hidden" order
+  where the app has it, and the one of "New" otherwise.
+
 What to know before switching it on:
 
-- **Only "New".** Hot, Top, Rising and the others are orders only Reddit can work out, so a post
-  that is gone has no place in them. Those lists, and a list filtered by a flair or a channel,
-  are left exactly as Reddit sends them.
+- **Only "New" and "Removed".** Hot, Top, Rising and the others are orders only Reddit can work
+  out, so a post that is gone has no place in them. Those lists, and a list filtered by a flair or
+  a channel, are left exactly as Reddit sends them.
+- **"Removed" is in one of the app's two sort menus.** The app has a menu that opens from the bar
+  above the list, and in some layouts a sheet called "Feed options". The entry is added to the
+  first. Which of the two a phone shows is decided by Reddit, not by the patch. If this version of
+  Reddit builds the menu differently, the patch is applied without the entry and says so in the
+  patch log.
+- **"Removed" asks more of Reddit.** Every post the archive has is asked of Reddit by id to learn
+  whether it is gone, a hundred at a time, and in a community where little is removed several
+  hundred posts are gone through to fill one page. A list with nothing removed among the last few
+  hundred posts is shown empty, with a message.
 - **Every page of the list can take up to three seconds longer.** The archive is asked while
   Reddit is, and a page with something to add also asks Reddit about those posts. If the archive
   has not answered after three seconds the page is shown as Reddit sent it, a message says so, and
@@ -416,10 +440,11 @@ What to know before switching it on:
   about your account is sent. Reddit gets one kind of request more than without the patch: the
   question by id about the posts the archive named, which the app asks about its own rows too.
 
-State of testing: a page with such posts merged in was read by the app's own code for reading
-Reddit's answers (Reddit 2026.40.0), and the real app was patched with all three patches
-together. It was **not run on a phone**, and no answer of Reddit's servers for a community's list
-was ever seen: what is written follows what the app's code reads. If patching says the patch was
+State of testing: a page with such posts merged in, and a page of "Removed", were read by the
+app's own code for reading Reddit's answers (Reddit 2026.40.0), and the real app was patched with
+all three patches together, the two calls in its sort menu included. It was **not run on a
+phone**: the menu with its new entry was never seen on a screen, and no answer of Reddit's servers
+for a community's list was ever seen. What is written follows what the app's code reads. If patching says the patch was
 not applied, see [If patching says the patch was not applied](#if-patching-says-the-patch-was-not-applied).
 
 ## Updates

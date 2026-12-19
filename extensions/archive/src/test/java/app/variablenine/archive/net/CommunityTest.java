@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import app.variablenine.archive.core.FeaturesTesting;
 import app.variablenine.archive.core.NoticeTesting;
 import app.variablenine.archive.core.OwnTesting;
+import app.variablenine.archive.core.SortMenuTesting;
 import app.variablenine.archive.core.ViewerTesting;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Response;
@@ -43,6 +44,7 @@ public class CommunityTest {
         ShiftTesting.pointAt(archive.base());
         Profile.reset();
         Hydration.reset();
+        SortMenuTesting.restore();
         app = new MiniApp();
     }
 
@@ -53,6 +55,7 @@ public class CommunityTest {
         ViewerTesting.restore();
         NoticeTesting.restore();
         FeaturesTesting.restore();
+        SortMenuTesting.restore();
         archive.close();
     }
 
@@ -330,5 +333,139 @@ public class CommunityTest {
         assertFalse(row(rows, "p1").cell("MetadataCell").getBoolean("isOverflowButtonHidden"));
         // A deleted one is not.
         assertTrue(row(rows, "p2").cell("MetadataCell").getBoolean("isOverflowButtonHidden"));
+    }
+
+    // The entry "Removed" of the sort menu: the same list with nothing of Reddit's own in it.
+
+    private static final String GONE_ONLY = "Only removed posts of r/" + NAME + ".";
+
+    @Test
+    public void theEntryRemovedShowsNothingButWhatIsGone() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        listed(2);
+        gone(3, "deleted");
+        listed(4);
+        SortMenuTesting.chooseRemoved();
+        NoticeTesting.listen();
+        List<MiniApp.Row> rows = app.scrollCommunity(NAME);
+        assertEquals(Arrays.asList("p1", "p3"), ids(rows));
+        assertEquals("[Removed by moderators] archived 1", row(rows, "p1").title);
+        assertEquals("[Deleted by author] archived 3", row(rows, "p3").title);
+        // The app's sort bar goes on saying New, so the list says what it is.
+        assertEquals(Arrays.asList(GONE_ONLY), NoticeTesting.said());
+        // Reddit was asked for the list as the app asked for it, once: that is what says
+        // that there is such a community and that this person may read it.
+        List<JSONObject> asked = app.reddit.requests("SubredditFeedSdui");
+        assertEquals(1, asked.size());
+        assertEquals("NEW", asked.get(0).getJSONObject("variables").getString("sort"));
+        MiniApp.sample("community-removed.json", app.answers.get(0));
+
+        // Pulled down, it is the same list. Another choice in the menu ends it.
+        assertEquals(Arrays.asList("p1", "p3"), ids(app.scrollCommunity(NAME)));
+        SortMenuTesting.choose("new");
+        assertEquals(Arrays.asList("p0", "p1", "p2", "p3", "p4"), ids(app.scrollCommunity(NAME)));
+        assertEquals(Arrays.asList("p0", "p1", "p2", "p3", "p4"), ids(app.scrollCommunity(NAME)));
+    }
+
+    @Test
+    public void removedGoesOnPastTheEndOfRedditsList() throws Exception {
+        // Reddit's list is three pages long. What is gone is found all the way down.
+        app.reddit.pageSize = 3;
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            if (i % 4 == 1) {
+                gone(i, "moderator");
+                expected.add("p" + i);
+            } else {
+                listed(i);
+            }
+        }
+        SortMenuTesting.chooseRemoved();
+        assertEquals(expected, ids(app.scrollCommunity(NAME)));
+        // Reddit's list was asked for once, at the top, and never for a second page.
+        assertEquals(1, app.reddit.requests("SubredditFeedSdui").size());
+    }
+
+    @Test
+    public void removedInAnotherOrderIsThatOrder() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        listed(2);
+        // Chosen, and the list that is loaded next is sorted another way: it is Reddit's.
+        SortMenuTesting.chooseRemoved();
+        app.sort = "HOT";
+        assertEquals(Arrays.asList("p0", "p2"), ids(app.scrollCommunity(NAME)));
+        assertEquals(0, archive.asked.size());
+        app.sort = "NEW";
+        assertEquals(Arrays.asList("p0", "p1", "p2"), ids(app.scrollCommunity(NAME)));
+    }
+
+    @Test
+    public void removedOfACommunityThatIsNotThereShowsNothing() throws Exception {
+        gone(1, "moderator");
+        app.reddit.shape = "null";
+        SortMenuTesting.chooseRemoved();
+        String answer = firstPage();
+        assertEquals(new JSONObject("{\"data\":{\"subredditV3\":null}}").toString(), new JSONObject(answer).toString());
+    }
+
+    @Test
+    public void removedWithNothingGoneIsAnEmptyListThatSaysSo() throws Exception {
+        listed(0);
+        listed(1);
+        // Reddit still has it and does not list it. That is not what was asked for.
+        gone(2, "up");
+        SortMenuTesting.chooseRemoved();
+        NoticeTesting.listen();
+        assertEquals(Collections.emptyList(), ids(app.scrollCommunity(NAME)));
+        assertEquals(Arrays.asList("No removed posts found for r/" + NAME + "."), NoticeTesting.said());
+    }
+
+    @Test
+    public void removedWithoutTheArchiveIsRedditsList() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        listed(2);
+        archive.mode = "down";
+        SortMenuTesting.chooseRemoved();
+        NoticeTesting.listen();
+        // Whatever fails, the app gets Reddit's own answer, and a word about why.
+        assertEquals(Arrays.asList("p0", "p2"), ids(app.scrollCommunity(NAME)));
+        assertEquals(1, NoticeTesting.said().size());
+        assertFalse(NoticeTesting.said().get(0), NoticeTesting.said().get(0).equals(GONE_ONLY));
+    }
+
+    @Test
+    public void removedWithoutRedditsWordShowsNothingOfTheArchives() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        listed(2);
+        app.reddit.lookups = "down";
+        SortMenuTesting.chooseRemoved();
+        NoticeTesting.listen();
+        assertEquals(Arrays.asList("p0", "p2"), ids(app.scrollCommunity(NAME)));
+        assertEquals(Arrays.asList("The archived posts are left out: Reddit did not answer."), NoticeTesting.said());
+    }
+
+    @Test
+    public void removedKeepsToTheRuleAboutMatureContent() throws Exception {
+        listed(0);
+        gone(1, "moderator").put("over_18", true);
+        gone(2, "moderator");
+        app.settings.over18 = false;
+        SortMenuTesting.chooseRemoved();
+        assertEquals(Arrays.asList("p2"), ids(app.scrollCommunity(NAME)));
+    }
+
+    @Test
+    public void removedWaitsForTheArchiveLongerThanAListOfRedditsOwn() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        // Without the archive there is nothing to show, so there is nothing to hold up.
+        Profile.communityNs = TimeUnit.MILLISECONDS.toNanos(1);
+        archive.delayMs = 300;
+        SortMenuTesting.chooseRemoved();
+        assertEquals(Arrays.asList("p1"), ids(app.scrollCommunity(NAME)));
     }
 }

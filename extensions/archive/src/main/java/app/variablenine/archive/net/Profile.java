@@ -87,6 +87,7 @@ final class Profile {
     private static final Feed COMMENTS = new Comments();
     private static final Feed POSTS = new Posts();
     private static final Feed COMMUNITY = new Community();
+    private static final Feed GONE_ONLY = new Community(true);
 
     /**
      * Stops the questions to Reddit about things by their ids for a while when Reddit
@@ -361,6 +362,8 @@ final class Profile {
                 if (feed == null) return null;
                 GqlRequest gql = GqlRequest.parse(request, operation);
                 if (gql == null) return null;
+                // Asked of every first page of a community's list, whatever its order.
+                if (feed == COMMUNITY && Community.goneOnly(gql.variables)) feed = GONE_ONLY;
                 String user = feed.user(gql.variables);
                 if (feed.community() ? !ArcticShift.isCommunityName(user) : !ArcticShift.isUserName(user)) return null;
 
@@ -498,9 +501,12 @@ final class Profile {
         // The search that was asked last, which is the one that says why there is no answer.
         Waiting asked = archive;
         // How long this list waits for the archive, each time it is asked.
-        long patience = feed.community() ? communityNs : archiveNs;
+        // A community's list is somebody's reading, which is not held up for long. Where
+        // the archive is all there is to show, there is nothing to hold up.
+        boolean quick = feed.community() && plan.live != null && !feed.archiveOnly();
+        long patience = quick ? communityNs : archiveNs;
         ArcticShift.Page answer = await(archive,
-                started + (feed.community() ? communityNs : bare(entries) ? aloneNs : archiveNs), chain, plan);
+                started + (quick ? communityNs : bare(entries) ? aloneNs : archiveNs), chain, plan);
 
         Merger.Result<String, Thing> result = null;
         Notes notes = new Notes();
@@ -579,7 +585,14 @@ final class Profile {
                 // The archive gave no answer, or none yet.
                 Notice.show(said(asked, place));
             }
-            if (place == Messages.Place.TOP) return null;
+            if (place == Messages.Place.TOP) {
+                if (feed.archiveOnly() && nothing) {
+                    // Nothing failed: what was asked for is not there. The list says so by being empty.
+                    Notice.show(Messages.noneGone(plan.user));
+                    return feed.write(page, ended(), new Notes());
+                }
+                return null;
+            }
             if (place == Messages.Place.END) {
                 return state == plan.state ? null : feed.write(page, ended(), new Notes());
             }
@@ -591,6 +604,14 @@ final class Profile {
                 if (row.archived != null) ids.add(row.archived.id);
             }
             Hydration.remember(ids);
+        }
+        if (feed.archiveOnly() && plan.first) {
+            if (result.added > 0) {
+                // The app's own sort bar goes on saying "New".
+                Notice.show(Messages.goneOnly(plan.user));
+            } else if (!allKeptBack && !someUnanswered) {
+                Notice.show(Messages.noneGone(plan.user));
+            }
         }
         return feed.write(page, result, notes);
     }

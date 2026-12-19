@@ -3,9 +3,12 @@ package app.variablenine.archive.gql;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 
+import app.variablenine.archive.core.SortMenu;
 import app.variablenine.archive.merge.Merger;
 import app.variablenine.archive.shift.Thing;
 
@@ -25,6 +28,11 @@ import app.variablenine.archive.shift.Thing;
  * <p>What is added here is what is gone: posts the archive has for the stretch of time
  * a page covers, which Reddit does not list, and of which Reddit says today that they
  * were removed or deleted. See {@link #unwanted}.</p>
+ *
+ * <p>Read with nothing but what is gone, for the entry "Removed" of the sort menu
+ * ({@code core/SortMenu}), it is the same list without Reddit's own posts: Reddit is
+ * asked for the first page all the same, so that a community this person may not read
+ * stays closed, and from there on the list is the archive's.</p>
  */
 public final class Community implements Feed {
 
@@ -42,6 +50,45 @@ public final class Community implements Feed {
             super(list.entries, list.hasNext, list.next);
             this.list = list;
         }
+
+        /** A page of which Reddit's own posts are left out, and with them the rest of Reddit's list. */
+        CommunityPage(ListPage list, List<Merger.Live<String>> entries) {
+            super(entries, false, null);
+            this.list = list;
+        }
+    }
+
+    /** Whether the list is read with nothing but what is gone: the entry "Removed" of the sort menu. */
+    private final boolean goneOnly;
+
+    public Community() {
+        this(false);
+    }
+
+    public Community(boolean goneOnly) {
+        this.goneOnly = goneOnly;
+    }
+
+    /**
+     * Whether a request starts a list that is read with nothing but what is gone. Asked
+     * of every first page of a community's list, whatever its order: that is how a
+     * choice in the sort menu finds its list, and how another order ends it.
+     */
+    public static boolean goneOnly(JSONObject variables) {
+        Object after = variables.opt("after");
+        if (after != null && after != JSONObject.NULL) return false;
+        Object name = variables.opt("subredditName");
+        if (!(name instanceof String)) return false;
+        // One visit to a community's list is told from the next, where the app says which it is.
+        JSONObject context = variables.optJSONObject("feedContextInput");
+        Object visit = context == null ? null : context.opt("navigationSessionId");
+        String list = ((String) name).toLowerCase(Locale.ROOT) + (visit instanceof String ? "|" + visit : "");
+        return SortMenu.firstPage(list, byNew(variables));
+    }
+
+    @Override
+    public boolean archiveOnly() {
+        return goneOnly;
     }
 
     @Override
@@ -57,17 +104,22 @@ public final class Community implements Feed {
     /** The name of the community, for a list sorted by time and not narrowed down. */
     @Override
     public String user(JSONObject variables) {
+        if (!byNew(variables)) return null;
+        Object name = variables.opt("subredditName");
+        return name instanceof String ? (String) name : null;
+    }
+
+    /** Whether a list is sorted by time and not narrowed down. */
+    private static boolean byNew(JSONObject variables) {
         // Hot, top, best and the others are orders only Reddit can make.
-        if (!"NEW".equals(variables.opt("sort"))) return null;
+        if (!"NEW".equals(variables.opt("sort"))) return false;
         Object time = variables.opt("time");
-        if (time != null && time != JSONObject.NULL) return null;
+        if (time != null && time != JSONObject.NULL) return false;
         // A list narrowed down, to one of a community's channels or to some flairs: the
         // archive knows neither by the ids the app asks with.
         JSONObject context = variables.optJSONObject("feedContextInput");
         Object filters = context == null ? null : context.opt("feedFilters");
-        if (filters != null && filters != JSONObject.NULL && !empty(filters)) return null;
-        Object name = variables.opt("subredditName");
-        return name instanceof String ? (String) name : null;
+        return filters == null || filters == JSONObject.NULL || empty(filters);
     }
 
     /** Whether a set of filters filters nothing: every one of them is absent, null or an empty list. */
@@ -103,7 +155,15 @@ public final class Community implements Feed {
                 return Posts.entry(edge, new HashSet<String>());
             }
         }, true);
-        return list == null ? null : new CommunityPage(list);
+        if (list == null) return null;
+        if (!goneOnly) return new CommunityPage(list);
+        // Reddit has answered that there is such a community and that this person may read
+        // it. Its posts are not what was asked for: what is no post stays.
+        List<Merger.Live<String>> rest = new ArrayList<>();
+        for (Merger.Live<String> entry : list.entries) {
+            if (entry.id == null) rest.add(entry);
+        }
+        return new CommunityPage(list, rest);
     }
 
     @Override

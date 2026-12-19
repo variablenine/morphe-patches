@@ -65,6 +65,11 @@ public final class Posts implements Feed {
     }
 
     @Override
+    public boolean archiveOnly() {
+        return false;
+    }
+
+    @Override
     public boolean unwanted(Thing thing, Notes notes) {
         return false;
     }

@@ -50,6 +50,16 @@ final class Messages {
         return "Arctic Shift has nothing more " + (community ? "for r/" : "by u/") + name + ".";
     }
 
+    /** A community's list is read with nothing but what is gone. Said because the app's own sort bar says "New". */
+    static String goneOnly(String community) {
+        return "Only removed posts of r/" + community + ".";
+    }
+
+    /** Such a list, and nothing that is gone was found for it. */
+    static String noneGone(String community) {
+        return "No removed posts found for r/" + community + ".";
+    }
+
     /** That search ended without an answer. */
     static String later(ArcticShift.Trouble trouble) {
         return reason(trouble) + " Try again in a while.";
@@ -107,6 +117,25 @@ final class Messages {
     /** The archive gave no answer about a post whose text is gone. */
     static String noPost(ArcticShift.Trouble trouble) {
         return reason(trouble) + " The post's text stays hidden.";
+    }
+
+    /**
+     * The archive answered, and has nothing of what is gone on this page. Said so that an
+     * empty place is not taken for a patch that does nothing, and with the reason where
+     * there is one: the archive has stopped taking in what is new, and how long ago.
+     *
+     * @param comments about the comments of a post, and not about the post's own text
+     * @param behind   how old the archive's newest comment is, in seconds. Below an hour, or unknown: not said.
+     */
+    static String nothingThere(boolean comments, long behind) {
+        if (behind >= 3600) {
+            long hours = Math.round(behind / 3600.0);
+            String span = hours < 48 ? hours + " hours" : Math.round(behind / 86400.0) + " days";
+            return (comments ? "Arctic Shift has none of these." : "Arctic Shift lacks this post.")
+                    + " It is " + span + " behind.";
+        }
+        return comments ? "Arctic Shift has none of the removed comments here."
+                : "Arctic Shift has no text for this post.";
     }
 
     /** Why the archive gave no answer. */

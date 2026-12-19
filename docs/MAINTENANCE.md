@@ -723,6 +723,25 @@ What is its own:
   not replace the text, which the mapper takes from `content` whatever the category
   (`GqlPostToLinkDomainModelMapper`). `PostsByIds` is not in the patch's list of requests the app
   must still make: without it the comments still work.
+- **When the archive has nothing.** Comments are gone, the archive answered, and none of them
+  is in it; or a post's text is gone and the archive has no text for it. `PostPage` then shows
+  `Messages.nothingThere`, so that an empty place is not taken for a patch that does nothing. For
+  the reason it asks `ArcticShift.behind()`: the age of the archive's newest comment
+  (`/api/comments/search?limit=1&sort=desc&fields=created_utc`), asked on a thread of its own so
+  that no page waits for it, at most every ten minutes, and only after such a page. An hour or
+  more is said in the message.
+  Why this exists: on 2026-12-19 the owner reported from a phone that comment sections were not
+  filled, with a screenshot of r/news: two comments 5 and 6 hours old, author "[deleted]", text
+  "Comment deleted by user". On that day the archive's own status service
+  (`status.arctic-shift.photon-reddit.com/api`) reported its archiver as failed since 2026-12-18
+  09:47 UTC, and the newest post and comment its API returned were from 2026-12-17 18:11 UTC, so
+  it had nothing from the last 33 hours. When healthy it is minutes behind: its status page
+  counts more than three minutes as late. Whether the patch fills such comments on a phone once
+  the archive has them is still not seen.
+  The screenshot is also the first sight of how Reddit sends a deleted comment: it keeps its
+  place in the list, without author, and the app writes "Comment deleted by user", which is its
+  text for `removedByCategory` `DELETED` on a comment without author (`afa.a`, `hn90.a`). That is
+  the form `Forest` reads as `textless`, not the gap.
 - **Not filled: `DeletedSubredditPost` and `DeletedProfilePost`.** The app asks for those only
   where it sets `includeDeletedPosts`, they carry no author and no content, and the app builds
   the post for them itself with its own "[Deleted]" (`mapDeletedPost`). Filling one means writing
@@ -783,6 +802,35 @@ the keeper of settings, the archive client and the rules holds here too; its swi
 - **Names.** `ArcticShift.isCommunityName`: 2 to 30 letters, digits and underscores, not starting
   with `u_` (a profile's own community is not a subreddit here).
 
+- **The entry "Removed" of the sort menu** (`core/SortMenu.java`, `SortMenuHook.kt`). The app
+  knows a fixed set of orders (`SortType`) and stops on one it does not know: the bar above the
+  list has a `when` over them without a branch for anything else, and the menu looks every order
+  up in a map. So the entry is no new order. It is a second entry for "New" with the label
+  "Removed", made by the extension from the app's own entry for "New" when the menu is built, and
+  the app goes on to load the list sorted by New. The patch adds two calls, each at the very start
+  of a constructor: the menu's (in 2026.40.0 `thf0`, found as the one class with a constructor
+  that takes a `Context`, an `ArrayList` and two entries) hands its list of entries to
+  `SortMenu.opened`, and a choice's (`kwf0`, found by the words `SortSelection(sortOption=`) hands
+  the chosen entry to `SortMenu.chosen`. An entry (`jwf0`) is found by the words
+  `SortOption(iconAttrResId=`, and the extension makes one by its constructor
+  `(Integer, int, Object, ?, Integer)`. The label is the app's own text `credit_bar_moderation_removed`
+  (or two others that say "Removed"), looked up by name under the package the app's resources
+  were built with, which stays the same when another patch renames the app. The picture is the
+  theme attribute `rdt_icon_history_sort_hidden`, taken only if the screen's theme has a picture
+  for it, because the menu stops the app on an attribute without one.
+  What was chosen is kept for 20 s and used by the first page of a community's list that is asked
+  for next (`SortMenu.firstPage`). The list is then known by the community's name and the
+  `navigationSessionId` of the request, and stays "Removed" for as long as first pages with that
+  pair are asked for. `Community(true)` reads such a page without Reddit's own posts and as the
+  end of Reddit's list, which makes the rest the page loader's ordinary work after the end of a
+  list: the archive alone, a hundred posts at a time, each asked of Reddit by id. Reddit is still
+  asked for the first page, so that a community this person may not read stays closed.
+  Only the menu that opens from the sort bar is changed. The app has a second one, the sheet
+  "Feed options" (`SubredditFeedOptionsBottomSheetScreen`), whose entries are view ids handled in
+  an if-chain; nothing is added there. If the menu is not found, or its constructor catches or
+  has no registers to spare, the patch logs a warning and applies without the entry: both calls
+  are added or neither.
+
 Checked on 2026-12-19: the archive answered `/api/posts/search?subreddit=AskReddit&sort=desc&limit=100`
 in 1.3 s with 100 posts of that community from 32 minutes, 17 of them with a
 `removed_by_category`. `CommunityTest` saves a merged page (`community-new.json`), which the
@@ -792,7 +840,11 @@ Never seen: any answer of Reddit's servers to `SubredditFeedSdui`; whether `deta
 real row is the author as the app's code suggests; whether Reddit's own list ever contains a
 removed post for somebody who is not a moderator (it would then stand there twice only if its
 id differed, which the merge rules out); how a busy community's page of 100 archive posts sits
-against Reddit's page of 25; and how the messages read in a list somebody scrolls quickly.
+against Reddit's page of 25; how the messages read in a list somebody scrolls quickly; the sort
+menu with the entry in it on a screen; whether the app loads the list again when "Removed" is
+chosen while "New" is in force (its code reloads on every choice, as far as it was read); what
+`navigationSessionId` is in a real request and when it changes; and which of the two sort menus a
+phone shows.
 
 ## Local building
 

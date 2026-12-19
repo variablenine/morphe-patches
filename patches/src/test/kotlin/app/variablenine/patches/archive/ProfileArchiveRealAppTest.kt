@@ -105,6 +105,10 @@ class ProfileArchiveRealAppTest {
             var check: RowCheck? = null
             var threadCheck: RowCheck? = null
             var communityCheck: RowCheck? = null
+            // The sort menu as the patch finds it again, and how its two constructors start.
+            var menu: SortMenuPlaces? = null
+            var menuStart = emptyList<String>()
+            var choiceStart = emptyList<String>()
             var switches = emptyMap<String, Int>()
             var missingNames = emptyList<String>()
             var ids = emptyMap<String, Boolean>()
@@ -131,6 +135,10 @@ class ProfileArchiveRealAppTest {
                     took = (System.nanoTime() - start) / 1_000_000
                     threadCheck = checkRows("thread", listOf("PostComments", "GetCommentByIdWithChildren"))
                     communityCheck = checkRows("community", listOf("SubredditFeedSdui"))
+                    menu = sortMenu()?.also {
+                        menuStart = code(it.made).take(4)
+                        choiceStart = code(it.chosen).take(2)
+                    }
                     // A switch that is on answers yes before anything else: two instructions more than one that is off.
                     switches = classDefBy("${OURS}core/Features;").methods.filter { it.name.endsWith("Patch") }
                         .associate { it.name to it.implementation!!.instructions.count() }
@@ -225,6 +233,15 @@ class ProfileArchiveRealAppTest {
                     .map { "${it.kind.name} by ${it.kind.foundBy}" },
                 "kinds whose reading code was not recognised in this app",
             )
+            val places = menu
+            assertTrue(places != null, "the sort menu is found in this app")
+            println("Subreddit archive, the sort menu is ${places!!.menu.type}, a choice is ${places.choice.type}:")
+            println("  menu: " + menuStart.joinToString(" | "))
+            println("  choice: " + choiceStart.joinToString(" | "))
+            assertEquals(1, menuStart.count { it.contains("${OURS}core/SortMenu;->opened") }, menuStart.toString())
+            assertEquals(1, choiceStart.count { it.contains("${OURS}core/SortMenu;->chosen") }, choiceStart.toString())
+            assertTrue(choiceStart.first().contains("INVOKE_STATIC"), choiceStart.toString())
+
             assertEquals(
                 mapOf("profilePatch" to 4, "threadPatch" to 4, "communityPatch" to 4),
                 switches,

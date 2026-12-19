@@ -17,6 +17,12 @@ public interface Feed {
     boolean community();
 
     /**
+     * Whether the list shows nothing of Reddit's own posts, so that without the archive
+     * there is nothing to show at all.
+     */
+    boolean archiveOnly();
+
+    /**
      * Whether a thing the archive has for the list is left out of it for what Reddit
      * says of it today. A profile leaves nothing out this way.
      *

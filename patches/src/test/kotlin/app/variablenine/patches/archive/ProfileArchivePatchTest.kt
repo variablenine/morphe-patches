@@ -731,4 +731,86 @@ class ProfileArchivePatchTest {
         assertTrue(AccessFlags.INTERFACE.isSet(chain.accessFlags))
         assertTrue(chain.methods.any { it.name == "proceed" && it.implementation == null })
     }
+
+    // The entry "Removed" of the sort menu (SortMenuHook.kt).
+
+    private val opened = "Lapp/variablenine/archive/core/SortMenu;->opened"
+    private val told = "Lapp/variablenine/archive/core/SortMenu;->chosen"
+
+    private fun menuCode(apk: File) = codeOf(apk, ReadingStub.MENU).constructors.single()
+
+    private fun choiceCode(apk: File) = codeOf(apk, ReadingStub.CHOICE).constructors.single()
+
+    @Test
+    fun `the sort menu hands its entries to the extension first, and a choice hands over what was chosen`() {
+        val dir = tempDir()
+        val out = dir.resolve("patched.apk")
+        run(app(dir, *ReadingStub.sortMenu().toTypedArray()), community, out = out)
+        // Twenty registers: the object arrives in v11, the screen in v13, the list in v16.
+        // That is too high for a call, so both are brought down first.
+        val menu = menuCode(out)
+        assertTrue(menu[0].endsWith(": MOVE_OBJECT_FROM16 v0 v13"), menu.toString())
+        assertTrue(menu[1].endsWith(": MOVE_OBJECT_FROM16 v1 v16"), menu.toString())
+        assertTrue(menu[2].endsWith(": INVOKE_STATIC v0 v1 $opened"), menu.toString())
+        assertTrue(menu[3].contains("INVOKE_DIRECT v11"), menu.toString())
+        assertEquals(5, menu.size)
+        // Three registers: the entry lies in v1, where a call can take it from.
+        val choice = choiceCode(out)
+        assertTrue(choice[0].endsWith(": INVOKE_STATIC v1 $told"), choice.toString())
+        assertEquals(3, choice.size)
+        assertEquals(setOf("communityPatch"), switchedOn(out))
+
+        // Patched again, and with the other patches: nothing is added twice.
+        val twice = dir.resolve("twice.apk")
+        run(out, community, archive, thread, out = twice)
+        assertEquals(menu, menuCode(twice))
+        assertEquals(choice, choiceCode(twice))
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `a menu whose parameters lie low is called without moving anything`() {
+        val dir = tempDir()
+        val out = dir.resolve("patched.apk")
+        // Nine registers: the object in v0, the screen in v2, the list in v5.
+        run(app(dir, *ReadingStub.sortMenu(menuRegisters = 9).toTypedArray()), community, out = out)
+        val menu = menuCode(out)
+        assertTrue(menu[0].endsWith(": INVOKE_STATIC v2 v5 $opened"), menu.toString())
+        assertEquals(3, menu.size)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `only the patch for communities touches the sort menu`() {
+        val dir = tempDir()
+        val out = dir.resolve("patched.apk")
+        run(app(dir, *ReadingStub.sortMenu().toTypedArray()), archive, thread, out = out)
+        assertEquals(2, menuCode(out).size)
+        assertEquals(2, choiceCode(out).size)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `a sort menu that is not as expected is left alone, and the patch is applied without the entry`() {
+        val dir = tempDir()
+        // The menu's constructor catches: a call at its start could be caught with registers as they are not expected.
+        val catching = dir.resolve("catching.apk")
+        run(app(dir, *ReadingStub.sortMenu(menuCatches = true).toTypedArray()), community, out = catching)
+        assertEquals(2, menuCode(catching).size)
+        // Both calls or neither: an entry nobody is told about would be New under another name.
+        assertEquals(2, choiceCode(catching).size)
+        assertEquals(setOf("communityPatch"), switchedOn(catching))
+
+        // Two classes are made like the menu: which one is it?
+        val two = dir.resolve("two.apk")
+        run(app(dir, *ReadingStub.sortMenu(menus = 2).toTypedArray()), community, out = two)
+        assertEquals(2, menuCode(two).size)
+        assertEquals(2, choiceCode(two).size)
+
+        // And an app without any of it, which every other test here patches.
+        val none = dir.resolve("none.apk")
+        run(app(dir), community, out = none)
+        assertEquals(setOf("communityPatch"), switchedOn(none))
+        dir.deleteRecursively()
+    }
 }

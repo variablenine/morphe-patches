@@ -64,6 +64,14 @@ public class MessagesTest {
         all.add(Messages.nothingMore(NAME));
         all.add(Messages.answered(NAME, true));
         all.add(Messages.nothingMore(NAME, true));
+        all.add(Messages.goneOnly(NAME));
+        all.add(Messages.noneGone(NAME));
+        all.add(Messages.nothingThere(true, -1));
+        all.add(Messages.nothingThere(false, -1));
+        all.add(Messages.nothingThere(true, 47 * 3600));
+        all.add(Messages.nothingThere(false, 47 * 3600));
+        all.add(Messages.nothingThere(true, 364L * 86400));
+        all.add(Messages.nothingThere(false, 364L * 86400));
         List<ArcticShift.Trouble> troubles = new ArrayList<>(Arrays.asList(ArcticShift.Trouble.values()));
         troubles.add(null);
         for (ArcticShift.Trouble trouble : troubles) {
@@ -201,6 +209,14 @@ public class MessagesTest {
         all.add(Messages.nothingMore(NAME));
         all.add(Messages.answered(NAME, true));
         all.add(Messages.nothingMore(NAME, true));
+        all.add(Messages.goneOnly(NAME));
+        all.add(Messages.noneGone(NAME));
+        all.add(Messages.nothingThere(true, -1));
+        all.add(Messages.nothingThere(false, -1));
+        all.add(Messages.nothingThere(true, 47 * 3600));
+        all.add(Messages.nothingThere(false, 47 * 3600));
+        all.add(Messages.nothingThere(true, 364L * 86400));
+        all.add(Messages.nothingThere(false, 364L * 86400));
         for (ArcticShift.Trouble trouble : ArcticShift.Trouble.values()) {
             all.add(Messages.later(trouble));
             all.add(Messages.notNow(trouble, 60_000));

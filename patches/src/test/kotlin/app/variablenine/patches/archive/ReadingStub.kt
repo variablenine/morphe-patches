@@ -218,6 +218,61 @@ internal object ReadingStub {
         )
     }
 
+    const val MENU = "Lstub/menu;"
+    const val CHOICE = "Lstub/choice;"
+    private const val ENTRY = "Lstub/entry;"
+
+    /**
+     * The app's sort menu: an entry and a choice, which say what they are when printed,
+     * and the menu, which is made from a screen, a list and two entries.
+     *
+     * @param menuRegisters all registers of the menu's constructor. It takes eight things,
+     *                      so with more than seven to work with they lie too high for a call
+     * @param menuCatches   whether that constructor catches
+     * @param menus         how many classes are made like the menu
+     */
+    fun sortMenu(menuRegisters: Int = 20, menuCatches: Boolean = false, menus: Int = 1): Set<ClassDef> {
+        fun says(text: String) =
+            method("toString", emptyList(), 2, listOf(constString(0, text), ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                AccessFlags.PUBLIC.value)
+        fun made(parameters: List<String>, registers: Int, catches: Boolean = false) = ImmutableMethod(
+            "",
+            "<init>",
+            parameters.map { ImmutableMethodParameter(it, null, null) },
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.CONSTRUCTOR.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                registers,
+                listOf(
+                    ImmutableInstruction35c(
+                        Opcode.INVOKE_DIRECT, 1, registers - parameters.size - 1, 0, 0, 0, 0,
+                        ImmutableMethodReference("Ljava/lang/Object;", "<init>", emptyList(), "V"),
+                    ),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ),
+                if (catches) listOf(ImmutableTryBlock(0, 3, listOf(ImmutableExceptionHandler(null, 3)))) else null,
+                null,
+            ),
+        )
+        val menuTakes = listOf(
+            "Ljava/lang/Object;", "Landroid/content/Context;", "Ljava/lang/String;", "Ljava/lang/String;",
+            "Ljava/util/ArrayList;", ENTRY, ENTRY, "Ljava/lang/Object;",
+        )
+        return setOf(
+            classDef(
+                ENTRY,
+                made(listOf("Ljava/lang/Integer;", "I", "Ljava/lang/Object;", "Ljava/lang/Object;", "Ljava/lang/Integer;"), 6),
+                says("SortOption(iconAttrResId="),
+            ),
+            // No register besides the object (v0) and what it is made from (v1, v2).
+            classDef(CHOICE, made(listOf(ENTRY, "Ljava/lang/Object;"), 3), says("SortSelection(sortOption=")),
+        ) + (0 until menus).map { i ->
+            classDef(if (i == 0) MENU else "Lstub/menu$i;", made(menuTakes, menuRegisters, menuCatches))
+        }
+    }
+
     private fun constString(register: Int, text: String): Instruction =
         ImmutableInstruction21c(Opcode.CONST_STRING, register, ImmutableStringReference(text))
 

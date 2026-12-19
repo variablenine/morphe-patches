@@ -12,6 +12,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstructio
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.util.MethodUtil
+import java.util.logging.Logger
 
 private const val DESCRIPTION =
     "Fills the Posts and Comments tabs of a profile from the Arctic Shift archive: what the " +
@@ -37,6 +38,7 @@ private const val SUBREDDIT_DESCRIPTION =
     "Fills gaps in a community's list of posts from the Arctic Shift archive, where the list is " +
         "sorted by New: removed and deleted posts stand where they stood, each marked with what " +
         "happened to it. Only posts of which Reddit itself says that they are gone are added. " +
+        "The sort menu of a community gets an entry \"Removed\" that lists nothing but those. " +
         "For every page of such a list, the name of the community is sent to " +
         "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +
         "patch, which also sees your network address. A page waits up to three seconds for its " +
@@ -90,6 +92,7 @@ internal const val AUTHORITY_SUFFIX = ".profilearchive"
  * @param operations the names under which the app asks for what that part changes
  * @param loads      what those requests load, for the message of a refusal
  * @param switch     the method of Features.java that says whether the part is on
+ * @param menu       whether the patch adds an entry to the app's sort menu (SortMenuHook.kt)
  */
 private fun archivePatch(
     name: String,
@@ -98,6 +101,7 @@ private fun archivePatch(
     operations: List<String>,
     loads: String,
     switch: String,
+    menu: Boolean = false,
 ) = patch(
     name = name,
     description = description,
@@ -145,6 +149,16 @@ private fun archivePatch(
         val off = classDefByOrNull(FEATURES)?.methods?.firstOrNull(isSwitch)
             ?: throw PatchException("The extension of this patch has no switch named $switch")
 
+        // And the sort menu, for the patch that adds to it. Nothing else depends on it: an
+        // app without one that fits is patched without the entry.
+        val sortMenu = if (menu) sortMenu() else null
+        if (menu && sortMenu == null) {
+            Logger.getLogger("Subreddit archive").warning(
+                "The sort menu of this version of Reddit is not the one this patch was written for. " +
+                    "The patch is applied without the entry \"Removed\" in that menu.",
+            )
+        }
+
         // From here on the app is changed.
 
         // Every client the app builds passes through here and gets the interceptor.
@@ -181,6 +195,8 @@ private fun archivePatch(
         if (!on) {
             mutableClassDefBy(FEATURES).methods.first(isSwitch).addInstructions(0, "const/4 v0, 0x1\nreturn v0")
         }
+
+        sortMenu?.hook()
     }
 }
 
@@ -212,4 +228,5 @@ val subredditArchivePatch = archivePatch(
     operations = listOf("SubredditFeedSdui"),
     loads = "the posts of a community",
     switch = "communityPatch",
+    menu = true,
 )
