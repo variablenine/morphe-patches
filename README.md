@@ -5,9 +5,10 @@ Add-on patches for [Morphe](https://morphe.software), both for Reddit:
 - **[Profile archive](#profile-archive)**, off unless you switch it on: a person's
   profile filled with their posts and comments from the Arctic Shift archive, including what the
   profile hides and what was removed or deleted, each marked with what happened to it.
-- **[Thread archive](#thread-archive)**, off unless you switch it on: under a post,
-  removed and deleted comments that others answered get their text back from the same archive,
-  deleted accounts get their names back, and an edited comment shows its earlier text.
+- **[Thread archive](#thread-archive)**, off unless you switch it on: on the page of a post, a
+  removed or deleted post gets its text back from the same archive, and so do removed and deleted
+  comments that others answered; deleted accounts get their names back, and an edited comment
+  shows its earlier text.
 
 They are made to be used **together with the official Morphe patches**, not instead of them. This
 bundle contains nothing else.
@@ -301,11 +302,17 @@ what you saw helps.
 ## Thread archive
 
 For Reddit only, and **not selected unless you switch it on** when you patch. It can be chosen
-with or without Profile archive. It works on the page of a post, in the list of comments.
+with or without Profile archive. It works on the page of a post: on the post's own text and in
+the list of comments.
 
 What it does there, from the [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift)
 archive:
 
+- **A post whose text is gone**, removed or deleted, and that Reddit still shows with its title,
+  gets the archive's text. Above it stands a line in italics that says what became of the post and
+  that the text is from the archive, for example `[Removed by moderators] Text from the archive.`
+  If Reddit no longer names the author and the archive does, a line "Posted by u/name" follows.
+  Nothing else about the post is changed: title, score, Reddit's own notice that it was removed.
 - **A comment that is gone and that others answered** is shown by Reddit as an empty place among
   the answers. The patch puts the archive's copy there: text, author, score. In front of the text
   stands what Reddit says became of it, in italics: `[Removed by moderators]`,
@@ -327,18 +334,26 @@ What to know before switching it on:
   anything for such a comment, not even an empty place, so the patch does not learn that it
   existed. Most removed comments are of this kind. Bringing them back means asking the archive for
   all comments of a post and working out which ones are missing, which this version does not do.
+- **A post that Reddit answers about with nothing but "deleted" stays as it is.** Reddit has two
+  ways to send a post that is gone. One is the post as it was, with a placeholder for its text:
+  that one is filled. The other is a bare note that there was a post, without author or text, for
+  which the app writes "[Deleted]" itself: the patch leaves that one alone, because filling it
+  means writing a whole post in Reddit's place. Which of the two Reddit's servers use for which
+  post is not known; see the state of testing below.
+- **Only text is brought back.** A removed picture, video or link post has no text to fill in.
 - **The archive has one earlier text at most**, the one from its first look. That is not a history
   of every edit. A comment that was edited before the archive first looked shows nothing.
-- **The archive does not have everything.** A comment that was removed within seconds may have
-  been gone before the archive looked. Its place then stays empty.
-- **Comments can appear up to three seconds later.** The archive can only be asked once Reddit has
-  said which comments there are. A list with nothing to ask about is not held up at all. If the
+- **The archive does not have everything.** A post or comment that was removed within seconds may
+  have been gone before the archive looked. Its place then stays empty.
+- **A post or its comments can appear up to three seconds later.** The archive can only be asked
+  once Reddit has said what is missing. A page with nothing to ask about is not held up at all. If the
   archive has not answered after three seconds, the comments are shown as Reddit sent them, a
   message says so, and the answer is kept: loading the comments again then shows it.
-- **Mature content.** Where your app shows no mature content, nothing is added under a post unless
-  Reddit says that the post is not marked as mature.
-- **What is sent where.** For the comments this concerns (the gone ones, the ones by deleted
-  accounts, the edited ones), their ids are sent to `arctic-shift.photon-reddit.com`, a service
+- **Mature content.** Where your app shows no mature content, nothing is added to a post or under
+  it unless Reddit says that the post is not marked as mature, and a text the archive marks as
+  mature is not added either.
+- **What is sent where.** For the posts and comments this concerns (the gone ones, the comments by
+  deleted accounts, the edited comments), their ids are sent to `arctic-shift.photon-reddit.com`, a service
   not run by Reddit or by the authors of this patch. It also sees your network address, and from
   the ids it can tell which post you are reading. Nothing about your account is sent. Reddit gets
   no request it would not get without the patch.
@@ -348,9 +363,11 @@ What to know before switching it on:
 
 State of testing: the comments the patch writes were read by the app's own code for reading
 Reddit's answers and turned into the app's own comments by its own code (Reddit 2026.40.0), and
-the real app was patched with it together with Profile archive. It was **not run on a phone**, and
-what Reddit's servers really send for a removed comment was never seen: the patch handles the two
-forms the app's code can read. If patching says the patch was not applied, see
+the real app was patched with it together with Profile archive. A post with the archive's text
+written into it was read by the same code of the app; what the app then draws from it was not
+run. It was **not run on a phone**, and what Reddit's servers really send for a removed comment
+or a removed post was never seen: for a comment the patch handles the two forms the app's code
+can read, for a post the one of the two described above. If patching says the patch was not applied, see
 [If patching says the patch was not applied](#if-patching-says-the-patch-was-not-applied).
 
 ## Updates

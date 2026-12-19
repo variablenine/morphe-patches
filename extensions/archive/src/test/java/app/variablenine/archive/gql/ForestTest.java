@@ -693,6 +693,8 @@ public class ForestTest {
             String[] parts = line.split(" \\| ", -1);
             if (parts[0].equals(Written.THREAD)) listed.put(parts[1], new TreeSet<>(Arrays.asList(parts[3].split(" "))));
         }
+        // The text of a post is another class's to write: see PostTextTest.
+        listed.remove("PostContent");
         assertEquals(new TreeSet<>(Arrays.asList("Comment", "Content", "Redditor", "AuthorFlair")), listed.keySet());
 
         sample.gap(0, null, "MODERATOR");

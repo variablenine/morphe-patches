@@ -1,6 +1,6 @@
 package app.variablenine.archive.net;
 
-import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -17,6 +17,7 @@ import app.variablenine.archive.core.Log;
 import app.variablenine.archive.core.Notice;
 import app.variablenine.archive.core.Viewer;
 import app.variablenine.archive.gql.Forest;
+import app.variablenine.archive.gql.PostText;
 import app.variablenine.archive.shift.ArcticShift;
 import app.variablenine.archive.shift.Records;
 import app.variablenine.archive.shift.Thing;
@@ -28,7 +29,8 @@ import okhttp3.ResponseBody;
 
 /**
  * Loads the comments of a post: Reddit's answer first, and then what the archive has
- * about the comments in it that Reddit shows without their text or their author.
+ * about the comments in it that Reddit shows without their text or their author. The
+ * post itself goes the same way where Reddit shows it without its text.
  *
  * <p>The rule is the one of {@link Profile}: the app must never be worse off than
  * without the patch. Whatever goes wrong here, it gets Reddit's own answer as Reddit
@@ -100,7 +102,7 @@ final class PostPage {
         } catch (Profile.Canceled e) {
             canceled = true;
         } catch (Throwable t) {
-            Log.w("comments not merged", t);
+            Log.w("answer not merged", t);
         }
         if (canceled) throw new IOException("Canceled");
         try {
@@ -114,6 +116,7 @@ final class PostPage {
     /** @return the answer for the app. Null: Reddit's answer as it is. */
     private static String merge(Interceptor.Chain chain, Request request, String operation, String text)
             throws Exception {
+        if (PostText.OPERATION.equals(operation)) return post(chain, text);
         Forest forest = Forest.read(text);
         if (forest == null) return null;
         Set<String> wanted = forest.wanted();
@@ -125,10 +128,57 @@ final class PostPage {
             if (found != null) {
                 things = found.things;
                 // Said only where something is missing that can be seen to be missing.
-                if (found.trouble != null && forest.gaps() > 0) Notice.show(said(found.trouble));
+                if (found.trouble != null && forest.gaps() > 0) Notice.show(said(found.trouble, true));
             }
         }
         return forest.write(things).text;
+    }
+
+    /** Whether a request for posts by their ids asks about exactly one. Never throws. */
+    static boolean alone(Request request) {
+        try {
+            GqlRequest gql = GqlRequest.parse(request, PostText.OPERATION);
+            if (gql == null) return false;
+            JSONArray ids = gql.variables.optJSONArray("ids");
+            return ids != null && ids.length() == 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * The post itself, where Reddit shows it without its text.
+     *
+     * @return the answer for the app. Null: Reddit's answer as it is.
+     */
+    private static String post(Interceptor.Chain chain, String text) throws Exception {
+        PostText post = PostText.read(text);
+        if (post == null) return null;
+        if (post.mature != null) {
+            synchronized (MARKS) {
+                MARKS.put(post.id, post.mature);
+            }
+        }
+        // The same rule as for the comments under it: without Reddit's word that the post
+        // is not marked, nothing is added where the app shows no mature content.
+        if (!Viewer.mature() && !Boolean.FALSE.equals(post.mature)) return null;
+
+        final String id = post.id;
+        final ArcticShift.Call call = new ArcticShift.Call();
+        Records.Post found = await(new Callable<Records.Post>() {
+            @Override
+            public Records.Post call() {
+                return Records.post(call, id);
+            }
+        }, chain, Messages.POST_LATE);
+        if (found == null) return null;
+        if (found.thing == null) {
+            if (found.trouble != null) Notice.show(said(found.trouble, false));
+            return null;
+        }
+        // What the archive saw marked stays out as well, whatever Reddit says today.
+        if (found.thing.over18 && !Viewer.mature()) return null;
+        return post.write(found.thing);
     }
 
     /**
@@ -181,14 +231,25 @@ final class PostPage {
     private static Records.Found ask(final Set<String> ids, Interceptor.Chain chain, boolean notable)
             throws Profile.Canceled {
         final ArcticShift.Call call = new ArcticShift.Call();
-        Future<Records.Found> future;
+        return await(new Callable<Records.Found>() {
+            @Override
+            public Records.Found call() {
+                return Records.comments(call, ids);
+            }
+        }, chain, notable ? Messages.COMMENTS_LATE : null);
+    }
+
+    /**
+     * Asks the archive something and waits for the answer, for {@link #waitNs}.
+     *
+     * @param late what to say if no answer comes in time. Null: nothing.
+     * @return null if there is no answer in time, or the archive cannot be asked now
+     */
+    private static <T> T await(Callable<T> question, Interceptor.Chain chain, String late)
+            throws Profile.Canceled {
+        Future<T> future;
         try {
-            future = Profile.Pool.THREADS.submit(new Callable<Records.Found>() {
-                @Override
-                public Records.Found call() {
-                    return Records.comments(call, ids);
-                }
-            });
+            future = Profile.Pool.THREADS.submit(question);
         } catch (Throwable t) {
             // No thread is free.
             return null;
@@ -202,7 +263,7 @@ final class PostPage {
                 long left = deadline - System.nanoTime();
                 if (left <= 0) {
                     if (future.isDone()) return future.get();
-                    if (notable) Notice.show(Messages.COMMENTS_LATE);
+                    if (late != null) Notice.show(late);
                     return null;
                 }
                 try {
@@ -215,16 +276,16 @@ final class PostPage {
             Thread.currentThread().interrupt();
             return null;
         } catch (ExecutionException e) {
-            Log.w("comments not asked", e.getCause());
+            Log.w("archive not asked", e.getCause());
             return null;
         }
     }
 
-    /** What to say about an archive that gave no answer about comments. */
-    private static String said(ArcticShift.Trouble trouble) {
+    /** What to say about an archive that gave no answer, about comments or about a post. */
+    private static String said(ArcticShift.Trouble trouble, boolean comments) {
         if (trouble == ArcticShift.Trouble.PAUSED || trouble == ArcticShift.Trouble.RESTING) {
             return Messages.notNow(trouble, ArcticShift.pauseLeft());
         }
-        return Messages.noComments(trouble);
+        return comments ? Messages.noComments(trouble) : Messages.noPost(trouble);
     }
 }

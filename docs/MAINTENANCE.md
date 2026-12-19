@@ -711,17 +711,38 @@ What is its own:
   `e0.java:343` in 2026.40.0). The app draws a comment from `content.richtext`, a JSON text
   inside the JSON, so the archive's markdown is turned into that form (`gql/RichText.java`).
   Everything else in Reddit's answer is handed on character for character (`gql/Splice.java`).
+- **The text of a post that is gone.** The page of a post asks `PostsByIds` with one id (with more
+  than one it is somebody else's question, and Profile archive's own questions go another way).
+  `gql/PostText.java` takes the answer only if it is one post of a kind with a `content`, without
+  text (none, or one of Reddit's placeholders), and either marked with `removedByCategory` or
+  carrying a placeholder. It then replaces the value of `content` and nothing else: `markdown`,
+  `richtext` (a JSON text inside the JSON, as for comments), `html`, `preview`, and
+  `richtextMedia` as Reddit sent it. The post keeps `removedByCategory`, so the app's own notice
+  that it was removed stays: in 2026.40.0 that notice is a section of its own (`td40`) and does
+  not replace the text, which the mapper takes from `content` whatever the category
+  (`GqlPostToLinkDomainModelMapper`). `PostsByIds` is not in the patch's list of requests the app
+  must still make: without it the comments still work.
+- **Not filled: `DeletedSubredditPost` and `DeletedProfilePost`.** The app asks for those only
+  where it sets `includeDeletedPosts`, they carry no author and no content, and the app builds
+  the post for them itself with its own "[Deleted]" (`mapDeletedPost`). Filling one means writing
+  a whole `SubredditPost` in its place, some 25 fields the app insists on, with the archive's word
+  for all of them. Not done until a report from a phone says that this is the form Reddit uses.
 - **Guards.** `RowCheck.kt` checks the `thread` lines of `gql/Written.java` against the app while
   patching: the reading code of a comment, of its text, of its author (read in two goes) and of
-  the author's flair. `ForestTest` holds those lines against what is really written.
+  the author's flair, and of a post's content. `ForestTest` and `PostTextTest` hold those lines
+  against what is really written.
 - **Trying the app's own code.** As under "Trying the app's own reading code": `run.sh
   PostComments <file>` reads an answer with the app's parser. For this patch the app's mapper was
   run as well (the class `GqlCommentToCommentDomainModelMapper`), which showed what the app makes
   of each kind of entry: a filled gap arrives as a comment with its text, author and
   `archived=true`; an author written with an empty id is taken (a JSON null there becomes the
-  word "null").
+  word "null"). For a post, `PostPageTest` saves a filled answer (`thread-post-text.json`), which
+  the app's parser read on 2026-12-19; the app's mapper for posts was read, not run.
 
-Never seen, on top of the list above: what Reddit's servers send for a removed comment to somebody
+Never seen, on top of the list above: what Reddit's servers send on the page of a removed or
+deleted post to somebody who is neither its author nor a moderator (a post with a placeholder or
+without text, which is filled, or a `Deleted...` note, which is not), and how the filled text
+looks under the app's notice; what Reddit's servers send for a removed comment to somebody
 who is neither its author nor a moderator (a gap, or a comment marked as removed with a
 placeholder for its text: both are handled); whether every further part of the comments comes
 without a word about the post (the mark for mature content is remembered per post for that

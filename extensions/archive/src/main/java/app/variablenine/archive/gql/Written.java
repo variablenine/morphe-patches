@@ -70,5 +70,8 @@ public final class Written {
             "thread | Redditor | isCakeDayNow snoovatarIcon accountType | " + AUTHOR,
             "thread | Redditor | isPremiumAvatarTreatment | " + AUTHOR,
             "thread | AuthorFlair | textColor richtext template | __typename text richtext textColor template",
+            // The text of a post, on the page of that post.
+            "thread | PostContent | markdown richtext html richtextMedia preview | markdown richtext html richtextMedia"
+                    + " preview",
     };
 }
