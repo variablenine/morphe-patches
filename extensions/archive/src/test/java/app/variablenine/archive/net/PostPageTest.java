@@ -296,4 +296,62 @@ public class PostPageTest {
         ViewerTesting.mature(true);
         assertEquals("what the post said", bodyOf(loadPost(marked, "t3_post1")));
     }
+
+    // Where the archive has nothing of what is gone.
+
+    /** Comments of which the one that is gone is not in the archive. */
+    private static String gapTheArchiveLacks() throws Exception {
+        ThreadSample other = new ThreadSample();
+        other.comment(0, null, "c0", "Someone", "hello");
+        other.gap(1, "t1_c0", "MODERATOR");
+        other.comment(2, "t1_gone9", "c2", "Someone", "what did it say?");
+        return other.text();
+    }
+
+    private static void eventuallySaid(int messages) throws Exception {
+        long until = System.nanoTime() + 10_000_000_000L;
+        while (NoticeTesting.said().size() < messages) {
+            if (System.nanoTime() - until > 0) throw new AssertionError("said: " + NoticeTesting.said());
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    public void whereTheArchiveHasNoneOfTheCommentsThatAreGoneItSaysSo() throws Exception {
+        String reddit = gapTheArchiveLacks();
+        String out = load("PostComments", reddit);
+        // Nothing to put in: Reddit's answer, and a word about why there is still a gap.
+        assertEquals(new JSONObject(reddit).toString(), new JSONObject(out).toString());
+        eventuallySaid(1);
+        assertEquals(Collections.singletonList("Arctic Shift has none of the removed comments here."),
+                NoticeTesting.said());
+    }
+
+    @Test
+    public void anArchiveThatHasFallenBehindIsSaidToBe() throws Exception {
+        // The archive stopped taking in what is new a day and nine hours ago.
+        ShiftTesting.setTheTime();
+        archive.newest = ShiftTesting.NOW - 33 * 3600;
+        load("PostComments", gapTheArchiveLacks());
+        eventuallySaid(1);
+        assertEquals(Collections.singletonList("Arctic Shift has none of these. It is 33 hours behind."),
+                NoticeTesting.said());
+        // How far behind it is is asked once in a while, not for every page.
+        load("PostComments", gapTheArchiveLacks());
+        Thread.sleep(200);
+        int howFar = 0;
+        for (okhttp3.HttpUrl asked : archive.asked) {
+            if (asked.encodedPath().equals("/api/comments/search")) howFar++;
+        }
+        assertEquals(1, howFar);
+    }
+
+    @Test
+    public void aPostTheArchiveHasNoTextOfIsSaidToBeMissing() throws Exception {
+        // The archive does not know the post at all.
+        String out = loadPost(removedPost(), "t3_post1");
+        assertEquals("[removed]", bodyOf(out));
+        eventuallySaid(1);
+        assertEquals(Collections.singletonList("Arctic Shift has no text for this post."), NoticeTesting.said());
+    }
 }

@@ -681,6 +681,46 @@ public final class ArcticShift {
         return data;
     }
 
+    /** How long what the archive says about its newest comment is taken to hold. */
+    private static final long BEHIND_FOR_MS = 10 * 60_000L;
+    private static final Object BEHIND = new Object();
+    private static boolean behindAsked;
+    private static long behindAskedAt;
+    private static long behindBy = -1;
+
+    /**
+     * How far the archive is behind: how long ago the newest comment it has was written,
+     * in seconds. The archive takes in what is written on Reddit as it is written, and
+     * now and then it stops for hours or days. What is newer than that is not in it,
+     * and whoever finds nothing there is better told why. Asked of the archive at most
+     * every ten minutes. Never throws.
+     *
+     * @return -1 where the archive does not say
+     */
+    public static long behind() {
+        long nowMs = now();
+        synchronized (BEHIND) {
+            if (behindAsked && nowMs - behindAskedAt < BEHIND_FOR_MS) return behindBy;
+        }
+        long seconds = -1;
+        try {
+            if (leftAlone() == null) {
+                JSONArray data = list(new Call(), base + "/api/comments/search?limit=1&sort=desc&fields=created_utc");
+                JSONObject newest = data.optJSONObject(0);
+                long created = newest == null ? 0 : newest.optLong("created_utc", 0);
+                if (created > 0) seconds = Math.max(0, Thing.clock() - created);
+            }
+        } catch (Throwable t) {
+            // It does not say.
+        }
+        synchronized (BEHIND) {
+            behindAsked = true;
+            behindAskedAt = nowMs;
+            behindBy = seconds;
+        }
+        return seconds;
+    }
+
     /**
      * Why a question ended without an answer, from what it ended with.
      *
@@ -903,6 +943,10 @@ public final class ArcticShift {
 
     /** For tests: forget failures, rests, searches and what was kept, and wait as long as in the app again. */
     static void reset() {
+        synchronized (BEHIND) {
+            behindAsked = false;
+            behindBy = -1;
+        }
         synchronized (SEARCHES) {
             for (Search search : SEARCHES.values()) {
                 // Whatever is still on its way ends without a word to anybody.

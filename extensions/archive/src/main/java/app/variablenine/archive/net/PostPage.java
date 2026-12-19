@@ -123,15 +123,20 @@ final class PostPage {
         if (wanted.isEmpty() && !forest.marks()) return null;
 
         Map<String, Thing> things = Collections.emptyMap();
+        boolean answered = false;
         if (!wanted.isEmpty() && shown(forest, request, operation)) {
             Records.Found found = ask(wanted, chain, forest.gaps() > 0);
             if (found != null) {
                 things = found.things;
+                answered = found.trouble == null;
                 // Said only where something is missing that can be seen to be missing.
                 if (found.trouble != null && forest.gaps() > 0) Notice.show(said(found.trouble, true));
             }
         }
-        return forest.write(things).text;
+        Forest.Written written = forest.write(things);
+        // Comments are gone, the archive answered, and not one of them is in it.
+        if (answered && forest.gaps() > 0 && written.restored == 0) nothingThere(true);
+        return written.text;
     }
 
     /** Whether a request for posts by their ids asks about exactly one. Never throws. */
@@ -174,11 +179,33 @@ final class PostPage {
         if (found == null) return null;
         if (found.thing == null) {
             if (found.trouble != null) Notice.show(said(found.trouble, false));
+            else nothingThere(false);
             return null;
         }
         // What the archive saw marked stays out as well, whatever Reddit says today.
         if (found.thing.over18 && !Viewer.mature()) return null;
-        return post.write(found.thing);
+        String out = post.write(found.thing);
+        // The archive knows the post and has no text of it: gone before it looked, or never there.
+        if (out == null) Notice.show(Messages.nothingThere(false, -1));
+        return out;
+    }
+
+    /**
+     * Says that the archive has nothing of what is gone here, and how far behind it is
+     * if it is. Finding that out is a question of its own, which nothing waits for.
+     */
+    private static void nothingThere(final boolean comments) {
+        try {
+            Profile.Pool.THREADS.execute(new Runnable() {
+                @Override
+                public void run() {
+                    Notice.show(Messages.nothingThere(comments, ArcticShift.behind()));
+                }
+            });
+        } catch (Throwable t) {
+            // No thread is free.
+            Notice.show(Messages.nothingThere(comments, -1));
+        }
     }
 
     /**

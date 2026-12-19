@@ -19,6 +19,8 @@ import mockwebserver3.SocketEffect;
 import okhttp3.Headers;
 import okhttp3.HttpUrl;
 
+import app.variablenine.archive.shift.ShiftTesting;
+
 /** Stands in for Arctic Shift, and answers the way Arctic Shift was seen to answer on 2026-12-09 and 2026-12-12. */
 final class FakeArchive extends Dispatcher implements AutoCloseable {
 
@@ -39,6 +41,8 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
      * "vast" (more than is taken in at once, however few things are asked for)
      */
     volatile String mode = "ok";
+    /** When the newest comment the archive has was written. 0: it has none. */
+    volatile long newest = ShiftTesting.NOW - 20;
     /** What the archive says is wrong, in the mode "words422". */
     volatile String words = "";
     /** How the next requests are answered, one entry each, before {@link #mode} counts again. */
@@ -243,6 +247,12 @@ final class FakeArchive extends Dispatcher implements AutoCloseable {
     }
 
     private String search(HttpUrl url, List<JSONObject> things) throws Exception {
+        // The newest comment of all: how far the archive has come.
+        if (url.queryParameter("author") == null && url.queryParameter("subreddit") == null
+                && "1".equals(url.queryParameter("limit")) && "desc".equals(url.queryParameter("sort"))) {
+            long at = newest;
+            return at == 0 ? "{\"data\":[]}" : "{\"data\":[{\"created_utc\":" + at + "}]}";
+        }
         String author = url.queryParameter("author");
         // The posts of a community are asked for by its name, in place of a person's.
         String community = url.queryParameter("subreddit");
