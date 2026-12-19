@@ -87,7 +87,7 @@ public final class SortMenu {
      */
     public static void opened(Context context, List<Object> options) {
         try {
-            if (!Features.community() || options == null) return;
+            if (!Features.community() || !Switches.on(Switches.Switch.COMMUNITY_REMOVED) || options == null) return;
             // A community's menu is the one that offers "Best". Other lists have no such entry.
             int byNew = -1;
             boolean community = false;

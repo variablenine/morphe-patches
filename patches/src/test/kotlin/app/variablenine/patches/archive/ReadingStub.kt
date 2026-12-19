@@ -273,6 +273,41 @@ internal object ReadingStub {
         }
     }
 
+    const val MORPHE_SCREEN = "Lapp/morphe/extension/reddit/settings/preference/RedditPreferenceFragment;"
+
+    /**
+     * Stands in for the settings screen of the official Morphe patches, as far as these
+     * patches look at it: a class by that name with a method that builds the screen. That
+     * method has three registers, so the screen itself arrives in v2.
+     *
+     * @param goesOverItsPages    whether the method asks which form the screen has before it returns
+     * @param reusesItsRegister   whether the method puts something else where the screen arrived
+     * @param twoWaysOut          whether it returns in two places
+     */
+    fun morpheScreen(
+        goesOverItsPages: Boolean = true,
+        reusesItsRegister: Boolean = false,
+        twoWaysOut: Boolean = false,
+    ): ClassDef {
+        val leave = ImmutableInstruction10x(Opcode.RETURN_VOID)
+        val instructions = ArrayList<Instruction>()
+        instructions += ImmutableInstruction11n(Opcode.CONST_4, if (reusesItsRegister) 2 else 0, 0)
+        if (twoWaysOut) {
+            // if-eqz v0 over the first way out
+            instructions += ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3)
+            instructions += leave
+        }
+        if (goesOverItsPages) {
+            instructions += ImmutableInstruction35c(
+                Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                ImmutableMethodReference("Lstub/style;", "isModernStyle", emptyList(), "Z"),
+            )
+            instructions += ImmutableInstruction11x(Opcode.MOVE_RESULT, 0)
+        }
+        instructions += leave
+        return classDef(MORPHE_SCREEN, method("initialize", emptyList(), 3, instructions, AccessFlags.PROTECTED.value))
+    }
+
     private fun constString(register: Int, text: String): Instruction =
         ImmutableInstruction21c(Opcode.CONST_STRING, register, ImmutableStringReference(text))
 

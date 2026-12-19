@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import app.variablenine.archive.core.Switches.Switch;
+import app.variablenine.archive.core.SwitchesTesting;
 import app.variablenine.archive.core.Times;
 import app.variablenine.archive.shift.ShiftTesting;
 import app.variablenine.archive.shift.Thing;
@@ -43,6 +45,7 @@ public class ForestTest {
 
     @After
     public void tearDown() {
+        SwitchesTesting.restore();
         ShiftTesting.restore();
     }
 
@@ -715,5 +718,34 @@ public class ForestTest {
         Set<String> names = new TreeSet<>();
         for (Iterator<String> keys = object.keys(); keys.hasNext(); ) names.add(keys.next());
         return names;
+    }
+
+    @Test
+    public void whatIsSwitchedOffAboutCommentsIsNotLookedFor() throws Exception {
+        sample.gap(0, null, "MODERATOR");
+        sample.comment(1, "t1_gone1", "c1", "x", "still here").put("authorInfo", ThreadSample.deleted());
+        sample.comment(0, null, "c2", "Someone", "changed").put("editedAt", Times.format(THEN + 600));
+        sample.comment(0, null, "c3", "x", "words").put("authorInfo", ThreadSample.suspended("Bob"));
+        assertEquals(Arrays.asList("gone1", "c1", "c2"), list(Forest.read(sample.text()).wanted()));
+        assertTrue(Forest.read(sample.text()).marks());
+
+        SwitchesTesting.off(Switch.COMMENTS);
+        Forest forest = Forest.read(sample.text());
+        assertEquals(Arrays.asList("c1", "c2"), list(forest.wanted()));
+        assertEquals(0, forest.gaps());
+        // Even handed the comment, nothing is put where Reddit shows a gap.
+        has(record("gone1", "Alice", "the text"));
+        Forest.Written out = forest.write(archive);
+        assertEquals(0, out.restored);
+        assertEquals("DeletedComment", ThreadSample.treesOf(out.text).getJSONObject(0).getJSONObject("node")
+                .getString("__typename"));
+
+        SwitchesTesting.off(Switch.EDITS);
+        assertEquals(Collections.singletonList("c1"), list(Forest.read(sample.text()).wanted()));
+        SwitchesTesting.off(Switch.NAMES);
+        forest = Forest.read(sample.text());
+        assertTrue(forest.wanted().isEmpty());
+        assertFalse(forest.marks());
+        assertNull(forest.write(archive).text);
     }
 }

@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import app.variablenine.archive.core.Switches;
+import app.variablenine.archive.core.Switches.Switch;
 import app.variablenine.archive.core.Text;
 import app.variablenine.archive.core.Times;
 import app.variablenine.archive.shift.ArcticShift;
@@ -122,7 +124,27 @@ public final class Forest {
         Forest forest = new Forest(text, postId, mature);
         for (int[] tree : trees) forest.entries.add(forest.entry(tree));
         forest.nameGaps();
+        forest.limit();
         return forest;
+    }
+
+    /** What was switched off is not looked for from here on, and so not asked about. */
+    private void limit() {
+        boolean comments = Switches.on(Switch.COMMENTS);
+        boolean names = Switches.on(Switch.NAMES);
+        boolean edits = Switches.on(Switch.EDITS);
+        if (comments && names && edits) return;
+        for (Entry entry : entries) {
+            if (!comments) {
+                entry.gap = false;
+                entry.textless = false;
+            }
+            if (!names) {
+                entry.nameless = false;
+                entry.suspended = false;
+            }
+            if (!edits) entry.edited = false;
+        }
     }
 
     private Entry entry(int[] tree) {

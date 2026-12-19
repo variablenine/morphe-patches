@@ -22,6 +22,8 @@ import app.variablenine.archive.core.FeaturesTesting;
 import app.variablenine.archive.core.NoticeTesting;
 import app.variablenine.archive.core.OwnTesting;
 import app.variablenine.archive.core.SortMenuTesting;
+import app.variablenine.archive.core.Switches.Switch;
+import app.variablenine.archive.core.SwitchesTesting;
 import app.variablenine.archive.core.ViewerTesting;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Response;
@@ -50,6 +52,7 @@ public class CommunityTest {
 
     @After
     public void tearDown() {
+        SwitchesTesting.restore();
         ShiftTesting.restore();
         OwnTesting.restore();
         ViewerTesting.restore();
@@ -467,5 +470,44 @@ public class CommunityTest {
         archive.delayMs = 300;
         SortMenuTesting.chooseRemoved();
         assertEquals(Arrays.asList("p1"), ids(app.scrollCommunity(NAME)));
+    }
+
+    @Test
+    public void switchedOffTheListByNewIsRedditsOwnAndNobodyIsAsked() throws Exception {
+        SwitchesTesting.off(Switch.COMMUNITY_NEW);
+        listed(0);
+        gone(1, "moderator");
+        listed(2);
+        assertEquals(Arrays.asList("p0", "p2"), ids(app.scrollCommunity(NAME)));
+        assertTrue(archive.asked.isEmpty());
+
+        // The entry "Removed" is a switch of its own, and its list is still there.
+        SortMenuTesting.chooseRemoved();
+        assertEquals(Arrays.asList("p1"), ids(app.scrollCommunity(NAME)));
+    }
+
+    @Test
+    public void withItsEntrySwitchedOffAListThatShowedOnlyWhatIsGoneIsOneByNewAgain() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        SortMenuTesting.chooseRemoved();
+        assertEquals(Arrays.asList("p1"), ids(app.scrollCommunity(NAME)));
+        SwitchesTesting.off(Switch.COMMUNITY_REMOVED);
+        assertEquals(Arrays.asList("p0", "p1"), ids(app.scrollCommunity(NAME)));
+    }
+
+    @Test
+    public void withTheSignsSwitchedOffARowFromTheArchiveHasNoneNextToItsTime() throws Exception {
+        listed(0);
+        gone(1, "moderator");
+        assertFalse(row(app.scrollCommunity(NAME), "p1").cell("MetadataCell").isNull("mediaDomain"));
+
+        SwitchesTesting.off(Switch.ROW_SIGNS);
+        Profile.reset();
+        JSONObject metadata = row(app.scrollCommunity(NAME), "p1").cell("MetadataCell");
+        assertTrue(metadata.isNull("mediaDomain"));
+        assertTrue(metadata.isNull("mediaPath"));
+        // What became of it is still said in its title.
+        assertEquals("[Removed by moderators] archived 1", row(app.scrollCommunity(NAME), "p1").title);
     }
 }

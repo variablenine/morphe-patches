@@ -897,6 +897,69 @@ chosen while "New" is in force (its code reloads on every choice, as far as it w
 `navigationSessionId` is in a real request and when it changes; and which of the two sort menus a
 phone shows.
 
+## The switches in Morphe's settings
+
+`core/Switches.java` holds what somebody switched off: one bit per switch, read once from a
+SharedPreferences file of its own (`variablenine_archive`), everything on where nothing was
+switched or nothing can be read. Each feature asks it where it starts:
+
+| Switch | Asked in |
+| --- | --- |
+| `PROFILE`, `COMMUNITY_NEW`, `COMMUNITY_REMOVED` | `Profile.Plan.of`, for the first page of a list only. A list that was started goes on as it was started: its cursors are ours or Reddit's, and the other side would not understand them. |
+| `PROFILE_MARK` | `ArchiveInterceptor` |
+| `COMMENTS`, `EDITS`, `NAMES` | `Forest.limit`, right after reading: what is off is not looked for, so not asked about, and nothing is said about it. With all of a page's switches off, `ArchiveInterceptor` does not read the answer at all. |
+| `POST_TEXT`, `EDITS`, `NAMES` | `PostText.read`, the same way |
+| `COMMUNITY_REMOVED` | `SortMenu.opened` as well: no entry |
+| `ROW_SIGNS` | `Posts`, where `mediaDomain` is written |
+| `MESSAGES` | `Notice.show` |
+
+`Features` still says which patches were applied. A switch never turns on what was not patched in.
+
+**The screen.** The settings screen is the official Morphe patches', a `PreferenceFragment` of
+their extension (`app.morphe.extension.reddit.settings.preference.RedditPreferenceFragment`,
+read in their v2.6.0). Its entries are written out in its `initialize()`: there is no list a
+bundle could add itself to, and their settings are objects of their own `Setting` class, saved in
+their own file. So:
+
+- `SettingsHook.kt` adds one call to that `initialize()`: `SettingsScreen.add(Object)`, with the
+  fragment. It stands in place of the call `isModernStyle()`, which follows again right after
+  it: that is where their screen has all its entries and is about to give every page its top bar
+  (`addSubPageToolbars`) and to mark what is new, so the page added here gets both. Where no such
+  call is found, ours stands at every `return-void`. The fragment is handed over from the
+  register it arrived in, with a range call so that the register may lie anywhere; a method that
+  writes to that register anywhere is left alone.
+- It is done in the patch's `finalize` block. Patches of all bundles run in the order of their
+  names, so "Profile archive" runs before most official patches, and their extension, with that
+  class in it, is merged only when the first of them runs. Finalize blocks run after every
+  patch.
+- Nothing depends on it. No screen (`NO_SCREEN`, logged as information) or a screen that is not
+  as described (`UNKNOWN`, logged as a warning): the patch is applied without switches and
+  everything is on. A renamed class in a later official release looks like no screen.
+- `SettingsScreen` uses Android's preference classes only and calls nothing of theirs. Their
+  screen has two forms. With pages (a root made of `PreferenceScreen`s, Reddit 2026.30.0 and
+  later), ours is one more page, "Archive", with a heading for each applied patch; the page is
+  made with a themed context because it opens as a window of its own. As one long list (headings
+  only), everything goes under one heading, since a heading cannot stand under another. Which
+  form it is, is read off the root: whether one of its entries is a `PreferenceScreen`.
+- The rows are plain `SwitchPreference`s, not persistent, with keys that start with
+  `variablenine_archive_`. Their fragment's code was read for what it does with rows it does not
+  know: `updatePreferenceScreen` looks up a `Setting` by key and skips a row that has none; its
+  listener hears only changes of their own file; search indexes any `SwitchPreference`; the row
+  styling works on views. The marks for new settings store the keys they see, ours included, in
+  their file. That is the one thing of ours that ends up there.
+- Their export, import and reset go over their `Setting`s and do not know ours.
+
+**A new switch** is an entry in `Switches.Switch` (the key is what it is saved under: never
+change one, and no more than 32 fit), a row in `SettingsScreen.fill`, the question where the
+feature starts, a line in the tables here and in the README, and a test that with it off nothing
+is asked and nothing changed. `OnAndroidSettingsScreenTest` fails for a switch without a row.
+
+Checked: the unit tests (`OnAndroidSettingsScreenTest` on a stand-in fragment in both forms, and
+the tests named "switched off" next to each feature), the patch tests on a stand-in class, and
+`scripts/compat-check.sh`, which looks for the call in the real fragment after patching the real
+app with both bundles. Never seen: the rows on a phone, in either form; whether the page's
+window looks like the official ones; a tap on a row as that screen delivers it.
+
 ## Local building
 
 No token is needed: the Morphe Gradle plugin comes from the Gradle Plugin Portal and the patcher

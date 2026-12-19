@@ -87,6 +87,18 @@ public class SortMenuTest {
     }
 
     @Test
+    public void switchedOffThereIsNoEntry() {
+        SwitchesTesting.off(Switches.Switch.COMMUNITY_REMOVED);
+        try {
+            List<Object> menu = SortMenuTesting.communityMenu();
+            SortMenu.opened(null, menu);
+            assertEquals(6, menu.size());
+        } finally {
+            SwitchesTesting.restore();
+        }
+    }
+
+    @Test
     public void withoutThePatchOrWithoutTheWordThereIsNoEntry() {
         FeaturesTesting.applied(true, true, false);
         List<Object> menu = SortMenuTesting.communityMenu();

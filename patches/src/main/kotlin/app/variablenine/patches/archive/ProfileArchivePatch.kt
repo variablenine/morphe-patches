@@ -14,6 +14,11 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.util.MethodUtil
 import java.util.logging.Logger
 
+/** The same last sentence for all three: where what a patch does can be switched off (SettingsHook.kt). */
+private const val SWITCHES =
+    " Its parts can be switched off in the Morphe settings inside Reddit, which are there if " +
+        "an official Morphe patch for Reddit is applied as well."
+
 private const val DESCRIPTION =
     "Fills the Posts and Comments tabs of a profile from the Arctic Shift archive: what the " +
         "person keeps off their profile is shown, and so are removed and deleted posts and " +
@@ -22,7 +27,7 @@ private const val DESCRIPTION =
         "profile you look at, except your own, is looked up at arctic-shift.photon-reddit.com, " +
         "a service not run by Reddit or by the authors of this patch: with every page of those " +
         "tabs it is sent the profile's name, and it sees your network address. Not selected by " +
-        "default for that reason."
+        "default for that reason." + SWITCHES
 
 private const val THREAD_DESCRIPTION =
     "Fills gaps on the page of a post from the Arctic Shift archive: a removed or deleted post " +
@@ -33,7 +38,7 @@ private const val THREAD_DESCRIPTION =
         "For the posts and comments this concerns, their ids are sent to " +
         "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +
         "patch, which also sees your network address. A post or comments that wait for its answer " +
-        "are shown up to three seconds later. Not selected by default for that reason."
+        "are shown up to three seconds later. Not selected by default for that reason." + SWITCHES
 
 private const val SUBREDDIT_DESCRIPTION =
     "Fills gaps in a community's list of posts from the Arctic Shift archive, where the list is " +
@@ -43,7 +48,7 @@ private const val SUBREDDIT_DESCRIPTION =
         "For every page of such a list, the name of the community is sent to " +
         "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +
         "patch, which also sees your network address. A page waits up to three seconds for its " +
-        "answer. Not selected by default for that reason."
+        "answer. Not selected by default for that reason." + SWITCHES
 
 internal const val EXTENSION = "extensions/profilearchive.mpe"
 
@@ -82,6 +87,10 @@ internal const val AUTHORITY_SUFFIX = ".profilearchive"
 // All of it is looked at before anything is changed, so that an app that would crash,
 // show errors or show somebody what they are not to see is never produced. Until the
 // last check has passed, the app's classes are only read.
+//
+// A third change is not to the app but to another bundle's code in it: where the official
+// Morphe patches have put their settings screen, these patches add their switches to it
+// (SettingsHook.kt). That is done last and nothing depends on it.
 //
 // The patches share one extension and the two places above. Each does all of it by
 // itself, so that any one of them can be chosen alone, and each leaves alone what
@@ -198,6 +207,23 @@ private fun archivePatch(
         }
 
         sortMenu?.hook()
+    }
+
+    // When every patch has run, of whatever bundle: the settings screen of the official
+    // Morphe patches is in the app by now if it ever will be (SettingsHook.kt). Nothing
+    // depends on it: without it everything this patch does is on.
+    finalize {
+        when (addSwitchesToTheSettingsScreen()) {
+            InSettings.UNKNOWN -> Logger.getLogger(name).warning(
+                "The Morphe settings screen in this app is not built the way this patch was written " +
+                    "for. The patch is applied without its switches on that screen: everything it does is on.",
+            )
+            InSettings.NO_SCREEN -> Logger.getLogger(name).info(
+                "This app has no Morphe settings screen (none of the official Morphe patches for Reddit " +
+                    "was applied with this one), so this patch has no switches: everything it does is on.",
+            )
+            else -> Unit
+        }
     }
 }
 

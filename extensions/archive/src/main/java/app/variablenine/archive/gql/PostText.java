@@ -6,6 +6,8 @@ import org.json.JSONTokener;
 
 import java.util.List;
 
+import app.variablenine.archive.core.Switches;
+import app.variablenine.archive.core.Switches.Switch;
 import app.variablenine.archive.core.Text;
 import app.variablenine.archive.core.Times;
 import app.variablenine.archive.shift.ArcticShift;
@@ -126,7 +128,15 @@ public final class PostText {
         // it shows no author for a post its author deleted, whatever became of the account.
         // The name then goes in front of the text (fill).
         if (read.gone) read.nameless = false;
-        return read.gone || read.edited || read.nameless || read.suspended ? read : null;
+        if (!read.gone && !read.edited && !read.nameless && !read.suspended) return null;
+        // What was switched off is not looked for from here on, and so not asked about.
+        if (!Switches.on(Switch.POST_TEXT)) read.gone = false;
+        if (!Switches.on(Switch.EDITS)) read.edited = false;
+        if (!Switches.on(Switch.NAMES)) {
+            read.nameless = false;
+            read.suspended = false;
+        }
+        return read;
     }
 
     /** What Reddit says of the author. */

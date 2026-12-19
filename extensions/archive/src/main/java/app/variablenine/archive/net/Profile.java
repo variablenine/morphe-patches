@@ -21,6 +21,8 @@ import java.util.concurrent.TimeoutException;
 import app.variablenine.archive.core.Log;
 import app.variablenine.archive.core.Notice;
 import app.variablenine.archive.core.Own;
+import app.variablenine.archive.core.Switches;
+import app.variablenine.archive.core.Switches.Switch;
 import app.variablenine.archive.core.Viewer;
 import app.variablenine.archive.gql.Comments;
 import app.variablenine.archive.gql.Community;
@@ -364,11 +366,18 @@ final class Profile {
                 if (gql == null) return null;
                 // Asked of every first page of a community's list, whatever its order.
                 if (feed == COMMUNITY && Community.goneOnly(gql.variables)) feed = GONE_ONLY;
+                // With its entry switched off, a list that was read that way is one by New again.
+                if (feed == GONE_ONLY && !Switches.on(Switch.COMMUNITY_REMOVED)) feed = COMMUNITY;
                 String user = feed.user(gql.variables);
                 if (feed.community() ? !ArcticShift.isCommunityName(user) : !ArcticShift.isUserName(user)) return null;
 
                 Object after = gql.variables.opt("after");
                 if (after == null || after == JSONObject.NULL) {
+                    // Switched off: the list starts as Reddit's own and stays that way. A list
+                    // that was started before goes on as it is, to its end.
+                    if (!Switches.on(feed.community() ? Switch.COMMUNITY_NEW : Switch.PROFILE) && feed != GONE_ONLY) {
+                        return null;
+                    }
                     if (!feed.community()) {
                         // The person's own profile is nobody else's business: see Own. Decided
                         // here, where a list starts, and not again for its later pages.

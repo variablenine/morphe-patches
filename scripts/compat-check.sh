@@ -146,6 +146,11 @@ PY
         'Lapp/variablenine/archive/net/ClientHook;.onClientBuild' "$label" || fail=1
       # And the other one: the keeper of the account's settings reports where it is made.
       python3 "$ROOT/scripts/dex-diff.py" --keeper "$dexdump" "$out" "$label" || fail=1
+      # And the one line added to the official patches' own code: their settings screen hands
+      # itself to the extension, which adds this bundle's switches to it.
+      python3 "$ROOT/scripts/dex-diff.py" --calls "$dexdump" "$out" \
+        'Lapp/morphe/extension/reddit/settings/preference/RedditPreferenceFragment;' \
+        'Lapp/variablenine/archive/core/SettingsScreen;.add' "$label" || fail=1
     fi
   fi
 }

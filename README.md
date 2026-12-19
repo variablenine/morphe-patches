@@ -480,6 +480,44 @@ phone**: the menu with its new entry was never seen on a screen, and no answer o
 for a community's list was ever seen. What is written follows what the app's code reads. If patching says the patch was
 not applied, see [If patching says the patch was not applied](#if-patching-says-the-patch-was-not-applied).
 
+## Settings
+
+Everything the three archive patches do can be switched off one by one, inside Reddit, on the
+settings screen of the official Morphe patches: **Reddit's settings → Morphe → Archive**.
+
+| Switch | Off means |
+| --- | --- |
+| Fill profiles | A profile's lists are Reddit's own, and nothing is asked about a profile. |
+| Sign on a hiding profile | No 🙈 behind the name at the top of a profile. |
+| Removed and deleted comments | Comments that are gone stay gone under a post. |
+| Removed and deleted posts | A post whose text is gone stays without it on its page. |
+| Earlier text of what was edited | Edited posts and comments show only what they say now. |
+| Deleted and suspended accounts | No names from the archive and no notes on such accounts. |
+| Gone posts in New | A community's list by New is Reddit's own. |
+| "Removed" in the sort menu | The entry is not in a community's sort menu. |
+| Signs in lists | A post from the archive has no sign next to its time. Its title still says what became of it. |
+| Messages | None of the short messages about the archive is shown. |
+
+What to know:
+
+- **The screen is not this bundle's.** It comes with the official Morphe patches for Reddit. The
+  switches are there only if at least one official Reddit patch is applied together with these, in
+  the same run. Patched with this bundle alone, there is no such screen, there are no switches,
+  and everything a selected patch does is on, as it was before there were switches.
+- **Only what was patched in has a switch.** A patch that was not selected has no rows.
+- **Everything is on to begin with.** Selecting a patch still means what its description says,
+  what it sends where included, until you switch it off.
+- **A switch holds from the next thing that is loaded.** A list that is on the screen stays as it
+  is until it is loaded anew, and one that was started with posts from the archive goes on that
+  way to its end. Something that is switched off is not asked about: no request for it goes to the
+  archive.
+- **They are kept apart from Morphe's own settings.** Morphe's export, import and reset of
+  settings do not include them. Clearing the app's data sets them back to on.
+- **State of testing:** the rows were built and switched on a simulated Android, on a stand-in
+  for that screen in both of its forms (a list of pages, and one long list), and the call was
+  added to the real screen of the official patches while patching the real app with both bundles.
+  It was **not seen on a phone**: how the rows look on that screen is not known.
+
 ## Updates
 
 Releases are published automatically. Morphe Manager looks for them when it starts and marks

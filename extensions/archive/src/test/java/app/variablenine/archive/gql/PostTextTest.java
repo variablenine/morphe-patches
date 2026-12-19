@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
+import app.variablenine.archive.core.Switches.Switch;
+import app.variablenine.archive.core.SwitchesTesting;
 import app.variablenine.archive.shift.ShiftTesting;
 import app.variablenine.archive.shift.Thing;
 
@@ -34,6 +36,7 @@ public class PostTextTest {
 
     @After
     public void tearDown() {
+        SwitchesTesting.restore();
         ShiftTesting.restore();
     }
 
@@ -398,5 +401,29 @@ public class PostTextTest {
                 .getJSONObject("content");
         assertTrue(new JSONObject(content.getString("richtext")).getJSONArray("document").length() > 400);
         assertTrue(content.getString("markdown").contains("<tags>"));
+    }
+
+    @Test
+    public void whatIsSwitchedOffAboutAPostIsNotLookedFor() throws Exception {
+        String gone = answer(post("MODERATOR", emptied("[removed]")));
+        String edited = answer(editedPost("what it says now"));
+        String nameless = answer(postBy("DeletedRedditor", "[deleted]", emptied("words")));
+        String suspended = answer(postBy("UnavailableRedditor", "Bob", emptied("words")));
+        assertTrue(PostText.read(gone).asks());
+        assertTrue(PostText.read(edited).asks());
+        assertTrue(PostText.read(nameless).asks());
+        assertNotNull(PostText.read(suspended).write(null));
+
+        SwitchesTesting.off(Switch.POST_TEXT);
+        assertFalse(PostText.read(gone).asks());
+        assertTrue(PostText.read(edited).asks());
+        SwitchesTesting.off(Switch.EDITS);
+        assertFalse(PostText.read(edited).asks());
+        assertTrue(PostText.read(nameless).asks());
+        SwitchesTesting.off(Switch.NAMES);
+        assertFalse(PostText.read(nameless).asks());
+        // Nor is anything written for which nobody would have to be asked.
+        assertNull(PostText.read(suspended).write(null));
+        assertNull(PostText.read(gone).write(Thing.post(record("what the post said"))));
     }
 }

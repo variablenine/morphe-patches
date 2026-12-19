@@ -11,6 +11,8 @@ import org.junit.Test;
 
 import app.variablenine.archive.core.FeaturesTesting;
 import app.variablenine.archive.core.OwnTesting;
+import app.variablenine.archive.core.Switches.Switch;
+import app.variablenine.archive.core.SwitchesTesting;
 import app.variablenine.archive.gql.ProfileHeader;
 import app.variablenine.archive.shift.ShiftTesting;
 import okhttp3.Response;
@@ -33,6 +35,7 @@ public class ProfileHeadTest {
 
     @After
     public void tearDown() {
+        SwitchesTesting.restore();
         ShiftTesting.restore();
         OwnTesting.restore();
         FeaturesTesting.restore();
@@ -132,5 +135,12 @@ public class ProfileHeadTest {
         assertNull(ProfileHeader.mark(answer("someone", 7, true).toString()));
         assertNull(ProfileHeader.mark(answer("someone", "Some Title " + MARK, true).toString()));
         assertNull(ProfileHeader.hides(answer("not a name!", "T", true).toString()));
+    }
+
+    @Test
+    public void switchedOffThereIsNoSign() throws Exception {
+        SwitchesTesting.off(Switch.PROFILE_MARK);
+        String reddit = answer("someone", "Some Title", true).toString();
+        assertEquals(reddit, load(reddit));
     }
 }

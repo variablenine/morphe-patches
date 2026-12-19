@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import app.variablenine.archive.core.Switches;
+import app.variablenine.archive.core.Switches.Switch;
 import app.variablenine.archive.core.Text;
 import app.variablenine.archive.core.Times;
 import app.variablenine.archive.merge.Merger;
@@ -277,7 +279,7 @@ public final class Posts implements Feed {
         // The app has a place for a word there, meant for the site a link leads to, which it
         // opens on a tap. So the sign leads to the post itself, and is left out where the
         // archive has no address for it.
-        String self = place(post.permalink);
+        String self = Switches.on(Switch.ROW_SIGNS) ? place(post.permalink) : null;
         metadata.put("mediaPath", self == null ? JSONObject.NULL : self);
         metadata.put("mediaDomain", self == null ? JSONObject.NULL : fate.mark);
         metadata.put("isRecommended", false);

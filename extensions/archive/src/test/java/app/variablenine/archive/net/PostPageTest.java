@@ -16,6 +16,8 @@ import java.util.Collections;
 import app.variablenine.archive.core.FeaturesTesting;
 import app.variablenine.archive.core.NoticeTesting;
 import app.variablenine.archive.core.OwnTesting;
+import app.variablenine.archive.core.Switches.Switch;
+import app.variablenine.archive.core.SwitchesTesting;
 import app.variablenine.archive.core.ViewerTesting;
 import app.variablenine.archive.gql.PostTextTest;
 import app.variablenine.archive.gql.ThreadSample;
@@ -50,6 +52,7 @@ public class PostPageTest {
 
     @After
     public void tearDown() {
+        SwitchesTesting.restore();
         PostPage.reset();
         ShiftTesting.restore();
         OwnTesting.restore();
@@ -425,6 +428,33 @@ public class PostPageTest {
         JSONObject post = new JSONObject(out).getJSONObject("data").getJSONArray("postsInfoByIds").getJSONObject(0);
         assertEquals("\uD83D\uDEAB suspended account", post.getJSONObject("authorFlair").getString("text"));
         assertEquals("Bob", post.getJSONObject("authorInfo").getString("name"));
+        assertTrue(archive.asked.isEmpty());
+    }
+
+    @Test
+    public void whatIsSwitchedOffUnderAPostIsLeftAsRedditShowsItAndNotAskedAbout() throws Exception {
+        SwitchesTesting.off(Switch.COMMENTS);
+        String reddit = sample.text();
+        assertEquals(reddit, load("PostComments", reddit));
+        assertTrue(archive.asked.isEmpty());
+
+        SwitchesTesting.restore();
+        SwitchesTesting.off(Switch.POST_TEXT);
+        archive.post("post1", THEN, "Alice", "A title").put("selftext", "what the post said");
+        String post = removedPost();
+        assertEquals(post, loadPost(post, "t3_post1"));
+        assertTrue(archive.asked.isEmpty());
+        assertTrue(NoticeTesting.said().isEmpty());
+        // The comments under it are a switch of their own.
+        assertEquals("the text that was removed", textOf(load("PostComments", reddit), "gone1"));
+    }
+
+    @Test
+    public void withEverythingAboutAPostsPageSwitchedOffItsAnswersAreNotEvenRead() throws Exception {
+        SwitchesTesting.off(Switch.COMMENTS, Switch.POST_TEXT, Switch.EDITS, Switch.NAMES);
+        // Not one that could be understood: handed on as it came.
+        assertEquals("{\"data\":", load("PostComments", "{\"data\":"));
+        assertEquals("{\"data\":", loadPost("{\"data\":", "t3_post1"));
         assertTrue(archive.asked.isEmpty());
     }
 }
