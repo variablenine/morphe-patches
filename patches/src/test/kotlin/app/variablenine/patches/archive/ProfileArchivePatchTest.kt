@@ -10,7 +10,6 @@ import app.morphe.patcher.patch.loadPatchesFromJar
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
-import app.variablenine.patches.duet.StubApk
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction11n
@@ -79,7 +78,6 @@ private class Facts(
     val hasExtension: Boolean,
     val authorities: List<String>,
     val providerExported: String?,
-    val duetProviders: Int,
 )
 
 /**
@@ -94,7 +92,7 @@ private val THREAD_LISTS = arrayOf("PostComments", "GetCommentByIdWithChildren")
 
 class ProfileArchivePatchTest {
 
-    private val bundle = File(System.getProperty("duet.bundle"))
+    private val bundle = File(System.getProperty("patches.bundle"))
 
     private val patches: Set<Patch> by lazy { loadPatchesFromJar(setOf(bundle)) }
 
@@ -175,7 +173,6 @@ class ProfileArchivePatchTest {
                             classDefByOrNull("Lapp/variablenine/archive/ArchiveProvider;") != null,
                         authorities = ours.mapNotNull { it.attribute("android:authorities") },
                         providerExported = ours.firstOrNull()?.attribute("android:exported"),
-                        duetProviders = providers.count { it.attribute("android:name") == "app.variablenine.nudge.NudgeProvider" },
                     )
                 }
             }
@@ -221,7 +218,7 @@ class ProfileArchivePatchTest {
 
     @Test
     fun `the bundle offers the patch for Reddit, switched off until someone chooses it`() {
-        assertEquals(4, patches.size)
+        assertEquals(2, patches.size)
         // The one for the comments of a post sends a third party what somebody reads, too.
         assertFalse(thread.default)
         assertTrue(thread.description!!.contains("arctic-shift.photon-reddit.com"))
@@ -324,19 +321,6 @@ class ProfileArchivePatchTest {
         val out = dir.resolve("profile.apk")
         run(renamed, archive, out = out)
         assertEquals(setOf("profilePatch"), switchedOn(out))
-        dir.deleteRecursively()
-    }
-
-    @Test
-    fun `it goes together with Duet reminders`() {
-        val dir = tempDir()
-        val out = dir.resolve("both.apk")
-        val duet = patches.single { p -> p.name == "Duet reminders" && p.compatibility!!.any { it.packageName == REDDIT } }
-        run(app(dir), archive, duet, out = out)
-        val facts = inspect(out)
-        assertEquals(listOf("$HOOK_CLASS->onClientBuild"), facts.callsInBuild)
-        assertEquals(listOf("$REDDIT.profilearchive"), facts.authorities)
-        assertEquals(1, facts.duetProviders)
         dir.deleteRecursively()
     }
 

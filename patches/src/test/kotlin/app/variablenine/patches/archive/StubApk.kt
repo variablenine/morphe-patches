@@ -1,4 +1,4 @@
-package app.variablenine.patches.duet
+package app.variablenine.patches.archive
 
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.DexFileFactory
@@ -15,8 +15,8 @@ import java.util.zip.ZipOutputStream
 /**
  * A tiny stand-in app, built in code: a manifest with an application element, one empty
  * class and an empty resource table. Real apps cannot be kept in the repository. The
- * Duet reminders patches do not look at the app's code at all; the Profile archive
- * patch looks at one library, which its test hands in as [extraClasses].
+ * patches look at one library and at the app's reading code, which the tests hand in as
+ * [extraClasses].
  */
 internal object StubApk {
     fun build(dir: File, packageName: String, extraClasses: Set<ClassDef> = emptySet()): File {

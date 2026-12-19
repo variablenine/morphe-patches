@@ -43,10 +43,18 @@ private const val HOOK = "$HOOK_CLASS->onClientBuild($BUILDER)V"
 
 private const val PROVIDER_CLASS = "app.variablenine.archive.ArchiveProvider"
 
-/** Built from the package name, for the reasons given at the Duet reminders provider. */
+/**
+ * The provider authority is the app's package name plus this suffix.
+ *
+ * It is derived from the package rather than fixed because other patches rename
+ * packages (Clone app renames anything) and rewrite the authorities that start with the
+ * old name. An authority built this way follows along whichever patch runs first, so two
+ * differently named copies of one app never end up claiming the same authority, which
+ * Android would refuse to install.
+ */
 internal const val AUTHORITY_SUFFIX = ".profilearchive"
 
-// Unlike the Duet reminders patches, these change code of the app, in two places.
+// These patches change code of the app, in two places.
 //
 // One instruction is added to OkHttp's client builder. OkHttp keeps its class and method
 // names inside Reddit, so that place is found by name. What can change is OkHttp itself,
