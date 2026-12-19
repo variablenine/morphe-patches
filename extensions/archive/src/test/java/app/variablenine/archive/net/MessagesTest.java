@@ -71,7 +71,9 @@ public class MessagesTest {
                 all.add(Messages.notNow(trouble, ms));
             }
             for (Messages.Place place : Messages.Place.values()) all.add(Messages.noAnswer(trouble, place));
+            all.add(Messages.noComments(trouble));
         }
+        all.add(Messages.COMMENTS_LATE);
         for (String what : new String[]{"posts", "comments"}) {
             all.add(Messages.keptBack(what));
             all.add(Messages.someLeftOut(what));
