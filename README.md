@@ -558,10 +558,10 @@ letter, the one the comment box holds at that moment; everything else is handed 
 comparison. That place is the reason this patch is not selected by default.
 
 State of testing: the reading of markdown is tested on its own, and what is drawn from it on a
-simulated Android. The patch was applied to the real app (Reddit 2026.40.0), alone and together
-with the three archive patches and all official Morphe patches for Reddit, and found exactly the
-places it looks for: one where text is made ready, and the comment box in both of its forms. It
-was **not run on a phone**. Not a single comment was ever typed with it: whether the box draws the
+simulated Android. The patch was applied to the real app (Reddit 2026.40.0) together with the
+three archive patches, and once more with the official Morphe patches for Reddit on top (those
+selected by default, v2.6.0), and found exactly the places it looks for: one where text is made
+ready, and the comment box in both of its forms. It was **not run on a phone**. Not a single comment was ever typed with it: whether the box draws the
 styles, whether the cursor and the selection sit right on a line with a heading or a quote, and
 how it feels while typing fast are all unknown. If patching says the patch was not applied, the
 app's version builds these places differently and the patch needs an update; the app is then
