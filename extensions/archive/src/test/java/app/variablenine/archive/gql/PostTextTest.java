@@ -261,7 +261,7 @@ public class PostTextTest {
         JSONObject before = editedPost("the words of today");
         PostText read = PostText.read(answer(before));
         assertNotNull(read);
-        assertTrue(read.edited);
+        assertTrue(read.edited());
         JSONObject after = written(answer(before), record("the words of **then** &amp; more.\n\nAnd a second paragraph."));
         assertEquals(Arrays.asList("the words of today", "<hr>",
                 "Earlier text, from the archive, which first saw this post 5 seconds after it was posted:",
@@ -277,7 +277,7 @@ public class PostTextTest {
         assertEquals(before.toString(), after.toString());
 
         // A post whose text is gone is not one of these.
-        assertFalse(PostText.read(answer(post("MODERATOR", emptied("[removed]")))).edited);
+        assertFalse(PostText.read(answer(post("MODERATOR", emptied("[removed]")))).edited());
     }
 
     @Test
@@ -315,6 +315,79 @@ public class PostTextTest {
         PostText read = PostText.read(answer(post(null, odd).put("editedAt", "2027-01-15T09:00:00.000000+0000")));
         assertNotNull(read);
         assertNull(read.write(Thing.post(record("other words"))));
+    }
+
+    /** A post as Reddit sends it when the author's account is gone: deleted, or suspended under its name. */
+    public static JSONObject postBy(String kind, String name, Object content) throws Exception {
+        return post(null, content).put("authorFlair", JSONObject.NULL)
+                .put("authorInfo", new JSONObject().put("__typename", kind).put("id", "t2_gone").put("name", name));
+    }
+
+    @Test
+    public void aPostByADeletedAccountGetsTheNameTheArchiveSawItUnder() throws Exception {
+        JSONObject before = postBy("DeletedRedditor", "[deleted]", emptied("words that are still there"));
+        PostText read = PostText.read(answer(before));
+        assertNotNull(read);
+        assertTrue(read.asks());
+        assertFalse(read.gone());
+        JSONObject after = written(answer(before), record("words that are still there").put("author_fullname", "t2_a1"));
+        JSONObject author = after.getJSONObject("authorInfo");
+        assertEquals("Redditor", author.getString("__typename"));
+        assertEquals("Alice", author.getString("name"));
+        assertEquals("t2_a1", author.getString("id"));
+        // Next to the name, where a community's words for the author go.
+        assertEquals("\uD83D\uDDD1 deleted account", after.getJSONObject("authorFlair").getString("text"));
+        // The text is Reddit's, and so is everything else.
+        for (String ours : new String[]{"authorInfo", "authorFlair"}) {
+            before.remove(ours);
+            after.remove(ours);
+        }
+        assertEquals(before.toString(), after.toString());
+    }
+
+    @Test
+    public void aNameTheArchiveDoesNotHaveIsNotMadeUp() throws Exception {
+        PostText read = PostText.read(answer(postBy("DeletedRedditor", "[deleted]", emptied("words"))));
+        assertNull(read.write(Thing.post(record("words").put("author", "[deleted]"))));
+        assertNull(read.write(Thing.post(record("words").put("author", JSONObject.NULL))));
+        assertNull(read.write(null));
+    }
+
+    @Test
+    public void whereTheTextIsGoneTheNameGoesInFrontOfTheTextAndNotWhereNamesGo() throws Exception {
+        // Reddit shows no author for a post its author deleted. That says nothing about the account.
+        JSONObject before = postBy("DeletedRedditor", "[deleted]", emptied("[deleted]")).put("removedByCategory", "DELETED");
+        PostText read = PostText.read(answer(before));
+        assertTrue(read.gone());
+        JSONObject after = new JSONObject(read.write(Thing.post(record("the body")))).getJSONObject("data")
+                .getJSONArray("postsInfoByIds").getJSONObject(0);
+        assertTrue(read.filled());
+        assertEquals(before.getJSONObject("authorInfo").toString(), after.getJSONObject("authorInfo").toString());
+        assertTrue(after.isNull("authorFlair"));
+        assertTrue(after.getJSONObject("content").getString("richtext").contains("Posted by"));
+        // Without a text in the archive nothing is written.
+        assertNull(read.write(Thing.post(record(null))));
+        assertFalse(read.filled());
+    }
+
+    @Test
+    public void aPostByASuspendedAccountIsMarkedWithoutAnyoneBeingAsked() throws Exception {
+        JSONObject before = postBy("UnavailableRedditor", "Bob", emptied("words"));
+        PostText read = PostText.read(answer(before));
+        assertNotNull(read);
+        assertFalse(read.asks());
+        JSONObject after = new JSONObject(read.write(null)).getJSONObject("data").getJSONArray("postsInfoByIds")
+                .getJSONObject(0);
+        assertEquals("\uD83D\uDEAB suspended account", after.getJSONObject("authorFlair").getString("text"));
+        // Reddit's own name for the account stays.
+        assertEquals(before.getJSONObject("authorInfo").toString(), after.getJSONObject("authorInfo").toString());
+        // A community's own words for the author are kept behind ours.
+        JSONObject flaired = postBy("UnavailableRedditor", "Bob", emptied("words")).put("authorFlair",
+                new JSONObject().put("text", "Regular").put("richtext", JSONObject.NULL).put("textColor", "DARK")
+                        .put("template", JSONObject.NULL));
+        JSONObject marked = new JSONObject(PostText.read(answer(flaired)).write(null)).getJSONObject("data")
+                .getJSONArray("postsInfoByIds").getJSONObject(0);
+        assertEquals("\uD83D\uDEAB suspended account \u00B7 Regular", marked.getJSONObject("authorFlair").getString("text"));
     }
 
     @Test

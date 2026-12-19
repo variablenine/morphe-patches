@@ -723,6 +723,16 @@ What is its own:
   not replace the text, which the mapper takes from `content` whatever the category
   (`GqlPostToLinkDomainModelMapper`). `PostsByIds` is not in the patch's list of requests the app
   must still make: without it the comments still work.
+- **The author of a post.** `PostText` also reads `authorInfo` of that answer. `DeletedRedditor`
+  on a post that has its text: the account is deleted, the archive is asked for the post, and
+  `Forest.name` writes a `Redditor` with the archive's name and "deleted account" into
+  `authorFlair`, the way it does for a comment. `UnavailableRedditor`: Reddit names the account
+  itself, `Forest.mark` adds "suspended account", and the archive is not asked
+  (`PostText.asks()`). Where the text is gone the author is left alone and the name stays in
+  front of the text ("Posted by u/name"): Reddit shows no author for a post its author deleted,
+  so `DeletedRedditor` says nothing about the account there. Which of the two forms Reddit's
+  servers use for a post by a deleted account is not seen; the app's parser read both written
+  answers (`thread-post-nameless.json`, `thread-post-suspended.json`) on 2026-12-19.
 - **The earlier text of an edited post.** The same answer to `PostsByIds`, where the post has its
   text and an `editedAt`: `PostText` then reads it as `edited` and the archive is asked for the
   post by id. Its text is put below Reddit's in `content.richtext` (a line, a note in italics,

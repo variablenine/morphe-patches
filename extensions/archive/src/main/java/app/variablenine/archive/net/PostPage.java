@@ -152,9 +152,9 @@ final class PostPage {
     }
 
     /**
-     * The post itself, where Reddit shows it without its text, or with a text that was
-     * edited. Nothing is said about an edited post the archive has nothing for: nothing
-     * of it is missing.
+     * The post itself, where Reddit shows it without its text, with a text that was
+     * edited, or without the name of an author whose account is deleted. Something is
+     * said only about a text that is gone and stays gone: nothing else is missing.
      *
      * @return the answer for the app. Null: Reddit's answer as it is.
      */
@@ -166,9 +166,12 @@ final class PostPage {
                 MARKS.put(post.id, post.mature);
             }
         }
+        // Without the archive there is still what Reddit says itself: that the author's
+        // account is suspended. That is all write(null) puts in.
+        if (!post.asks()) return post.write(null);
         // The same rule as for the comments under it: without Reddit's word that the post
         // is not marked, nothing is added where the app shows no mature content.
-        if (!Viewer.mature() && !Boolean.FALSE.equals(post.mature)) return null;
+        if (!Viewer.mature() && !Boolean.FALSE.equals(post.mature)) return post.write(null);
 
         final String id = post.id;
         final ArcticShift.Call call = new ArcticShift.Call();
@@ -177,19 +180,21 @@ final class PostPage {
             public Records.Post call() {
                 return Records.post(call, id);
             }
-        }, chain, post.edited ? null : Messages.POST_LATE);
-        if (found == null) return null;
+        }, chain, post.gone() ? Messages.POST_LATE : null);
+        if (found == null) return post.write(null);
         if (found.thing == null) {
-            if (post.edited) return null;
-            if (found.trouble != null) Notice.show(said(found.trouble, false));
-            else nothingThere(false);
-            return null;
+            // Only a text that is gone is missing. An earlier text or a name is not.
+            if (post.gone()) {
+                if (found.trouble != null) Notice.show(said(found.trouble, false));
+                else nothingThere(false);
+            }
+            return post.write(null);
         }
         // What the archive saw marked stays out as well, whatever Reddit says today.
-        if (found.thing.over18 && !Viewer.mature()) return null;
+        if (found.thing.over18 && !Viewer.mature()) return post.write(null);
         String out = post.write(found.thing);
         // The archive knows the post and has no text of it: gone before it looked, or never there.
-        if (out == null && !post.edited) Notice.show(Messages.nothingThere(false, -1));
+        if (post.gone() && !post.filled()) Notice.show(Messages.nothingThere(false, -1));
         return out;
     }
 

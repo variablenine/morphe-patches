@@ -395,4 +395,36 @@ public class PostPageTest {
         Thread.sleep(200);
         assertTrue(NoticeTesting.said().toString(), NoticeTesting.said().isEmpty());
     }
+
+    @Test
+    public void aPostByADeletedAccountGetsItsAuthorsNameFromTheArchive() throws Exception {
+        archive.post("post1", THEN, "Alice", "A title");
+        String reddit = PostTextTest.answer(PostTextTest.postBy("DeletedRedditor", "[deleted]",
+                PostTextTest.emptied("words that are still there")));
+        String out = loadPost(reddit, "t3_post1");
+        MiniApp.sample("thread-post-nameless.json", out);
+        JSONObject post = new JSONObject(out).getJSONObject("data").getJSONArray("postsInfoByIds").getJSONObject(0);
+        assertEquals("Alice", post.getJSONObject("authorInfo").getString("name"));
+        assertEquals("Redditor", post.getJSONObject("authorInfo").getString("__typename"));
+        assertEquals(1, archive.asked.size());
+        assertTrue(NoticeTesting.said().isEmpty());
+
+        // An archive that does not know the post leaves it as it is, without a word.
+        String other = PostTextTest.answer(PostTextTest.postBy("DeletedRedditor", "[deleted]",
+                PostTextTest.emptied("words")).put("id", "t3_post2"));
+        assertEquals(other, loadPost(other, "t3_post2"));
+        Thread.sleep(200);
+        assertTrue(NoticeTesting.said().toString(), NoticeTesting.said().isEmpty());
+    }
+
+    @Test
+    public void aPostByASuspendedAccountIsMarkedAndTheArchiveIsNotAsked() throws Exception {
+        String reddit = PostTextTest.answer(PostTextTest.postBy("UnavailableRedditor", "Bob", PostTextTest.emptied("words")));
+        String out = loadPost(reddit, "t3_post1");
+        MiniApp.sample("thread-post-suspended.json", out);
+        JSONObject post = new JSONObject(out).getJSONObject("data").getJSONArray("postsInfoByIds").getJSONObject(0);
+        assertEquals("\uD83D\uDEAB suspended account", post.getJSONObject("authorFlair").getString("text"));
+        assertEquals("Bob", post.getJSONObject("authorInfo").getString("name"));
+        assertTrue(archive.asked.isEmpty());
+    }
 }

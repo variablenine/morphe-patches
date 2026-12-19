@@ -265,9 +265,9 @@ public final class Forest {
                 if (entry.gap ? fill(splice, entry, thing) : restore(splice, entry, thing)) written.restored++;
                 continue;
             }
-            if (entry.suspended) changed |= mark(splice, entry, SUSPENDED_ACCOUNT);
+            if (entry.suspended) changed |= mark(text, splice, entry.node, SUSPENDED_ACCOUNT);
             if (thing == null) continue;
-            if (entry.nameless && name(splice, entry, thing)) written.named++;
+            if (entry.nameless && name(text, splice, entry.node, thing)) written.named++;
             if (entry.edited && earlier(splice, entry, thing)) written.earlier++;
         }
         if (changed || written.restored + written.named + written.earlier > 0) written.text = splice.done();
@@ -418,13 +418,18 @@ public final class Forest {
 
     // ---- a comment by an account that is gone ----------------------------------------------------
 
-    /** Gives a comment whose author's account is deleted the name the archive saw it under. */
-    private boolean name(Splice splice, Entry entry, Thing thing) throws Exception {
-        int[] author = JsonText.member(text, entry.node, "authorInfo");
+    /**
+     * Gives a comment whose author's account is deleted the name the archive saw it under.
+     * A post on its own page is written the same way, and is given its name here too.
+     *
+     * @param node where the comment or the post is in the text
+     */
+    static boolean name(String text, Splice splice, int[] node, Thing thing) throws Exception {
+        int[] author = JsonText.member(text, node, "authorInfo");
         Object name = author(thing);
         if (author == null || name == JSONObject.NULL) return false;
         splice.put(author, name.toString());
-        mark(splice, entry, DELETED_ACCOUNT);
+        mark(text, splice, node, DELETED_ACCOUNT);
         return true;
     }
 
@@ -432,8 +437,8 @@ public final class Forest {
      * Puts words next to the author's name, where a community's words for the author go.
      * If the author has such words, ours are put in front of them.
      */
-    private boolean mark(Splice splice, Entry entry, String words) throws Exception {
-        int[] flair = JsonText.member(text, entry.node, "authorFlair");
+    static boolean mark(String text, Splice splice, int[] node, String words) throws Exception {
+        int[] flair = JsonText.member(text, node, "authorFlair");
         if (flair == null) return false;
         if (!isObject(text, flair)) {
             if (!JsonText.isNull(text, flair)) return false;

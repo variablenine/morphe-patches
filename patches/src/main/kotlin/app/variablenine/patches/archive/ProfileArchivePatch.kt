@@ -27,7 +27,7 @@ private const val THREAD_DESCRIPTION =
     "Fills gaps on the page of a post from the Arctic Shift archive: a removed or deleted post " +
         "that Reddit still shows without its text gets the text back; a removed or deleted " +
         "comment that others answered gets its text and author back; both are marked with what " +
-        "happened to them; a comment by a deleted account gets the name the archive saw; an " +
+        "happened to them; a post or comment by a deleted account gets the name the archive saw; an " +
         "edited post or comment shows the archive's earlier text below it; suspended accounts are marked. " +
         "For the posts and comments this concerns, their ids are sent to " +
         "arctic-shift.photon-reddit.com, a service not run by Reddit or by the authors of this " +

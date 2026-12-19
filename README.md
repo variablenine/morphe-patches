@@ -349,6 +349,11 @@ archive:
   flair for the author would stand.
 - **A comment by a suspended account** is marked "🚫 suspended account" in the same place. Reddit
   still shows the name of such an account itself, so nothing is asked for this.
+- **A post by an account that was deleted since or is suspended** gets the same at the top of its
+  page: the name the archive saw it under, which can be tapped, with "🗑 deleted account" next to
+  it, or "🚫 suspended account" next to the name Reddit still shows. This is for a post that is
+  up. Where the post's text is gone, Reddit shows no author whatever became of the account, and
+  the name stands in front of the text as "Posted by u/name".
 - **An edited comment** gets, below its text and a line, the text the archive has, if the archive
   first looked before the last edit and its text is another one. The line above it says how soon
   after posting the archive first saw the comment.
@@ -386,8 +391,8 @@ What to know before switching it on:
 - **Mature content.** Where your app shows no mature content, nothing is added to a post or under
   it unless Reddit says that the post is not marked as mature, and a text the archive marks as
   mature is not added either.
-- **What is sent where.** For the posts and comments this concerns (the gone ones, the comments by
-  deleted accounts, the edited posts and comments), their ids are sent to `arctic-shift.photon-reddit.com`, a service
+- **What is sent where.** For the posts and comments this concerns (the gone ones, the posts and
+  comments by deleted accounts, the edited posts and comments), their ids are sent to `arctic-shift.photon-reddit.com`, a service
   not run by Reddit or by the authors of this patch. It also sees your network address, and from
   the ids it can tell which post you are reading. Nothing about your account is sent. Reddit gets
   no request it would not get without the patch.
