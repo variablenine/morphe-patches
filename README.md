@@ -72,6 +72,27 @@ back where they would have been:
 | `..., per the archive` | Reddit said nothing about it just then. This is what the archive saw when it last looked, which can be long ago. |
 | `..., per the archive's first look` | Reddit said nothing about it just then, and the archive looked only once, when it took the thing in. It was taken down by then. That may have been undone since, so it may be up. |
 
+**A sign for the same, on a post's row.** In the row's top line, after the time, where Reddit
+draws its own signs for a post that was removed, locked or pinned, a post from the archive
+carries one small sign of what the note says. A removed post has Reddit's own "Removed" sign next
+to it as before. The note stays the thing to go by.
+
+| The sign | What it stands for |
+|---|---|
+| 🙈 | Not shown on profile |
+| 🗑️ | Deleted by author |
+| 🛡️ | Removed by moderators |
+| 🤖 | Filtered by AutoModerator, or removed by moderators "probably automatically" |
+| 🧹 | Removed by Reddit's filters |
+| ⛔ | Removed by Reddit |
+| ❌ | Removed, by whom is not known |
+| ❔ | Removed or deleted |
+| 📦 | From the archive, nothing seen to have happened |
+
+The app has no place for a sign of the patch's own there, so the sign stands where the app
+writes the site a link post leads to. A tap on it should open the post itself. How that looks
+and what a tap does has not been seen on a phone yet.
+
 Where the note comes from: for everything it adds, the patch asks Reddit what it says about that
 post or comment today, and puts that together with what the archive saw when it looked. Reddit's
 word of today counts for more. Where the two do not settle it, the note says less instead of

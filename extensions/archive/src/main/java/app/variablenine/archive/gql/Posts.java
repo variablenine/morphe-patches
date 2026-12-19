@@ -273,8 +273,13 @@ public final class Posts implements Feed {
         metadata.put("isJoinButtonShown", false);
         metadata.put("joinSubredditId", JSONObject.NULL);
         metadata.put("isOverflowButtonHidden", !there);
-        metadata.put("mediaPath", JSONObject.NULL);
-        metadata.put("mediaDomain", JSONObject.NULL);
+        // The sign of what became of the post, in the line where the app draws its own signs.
+        // The app has a place for a word there, meant for the site a link leads to, which it
+        // opens on a tap. So the sign leads to the post itself, and is left out where the
+        // archive has no address for it.
+        String self = place(post.permalink);
+        metadata.put("mediaPath", self == null ? JSONObject.NULL : self);
+        metadata.put("mediaDomain", self == null ? JSONObject.NULL : fate.mark);
         metadata.put("isRecommended", false);
         JSONArray status = new JSONArray();
         if (fate.removed) status.put("REMOVED");
@@ -373,6 +378,17 @@ public final class Posts implements Feed {
                 .put("isObfuscated", false)
                 .put("obfuscatedPath", JSONObject.NULL)
                 .put("size", new JSONObject().put("width", picture.width).put("height", picture.height));
+    }
+
+    /**
+     * A post's own place on Reddit, as a web address.
+     *
+     * @return null unless the archive stored it the way Reddit hands it out, as a path
+     */
+    static String place(String permalink) {
+        if (permalink == null) return null;
+        String path = permalink.trim();
+        return path.startsWith("/r/") || path.startsWith("/user/") || path.startsWith("/u/") ? address(path) : null;
     }
 
     /**

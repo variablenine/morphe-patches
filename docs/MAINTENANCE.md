@@ -809,6 +809,18 @@ the keeper of settings, the archive client and the rules holds here too; its swi
   `gql/Posts.java` writes them; the one difference is `detailsString`, which in a community's
   list is the author ("u/name"). The app compares it with `authorName` to decide between a row
   of a person and a row that names a community (`qvu.w()` in 2026.40.0).
+- **The sign in a post's row.** `Fate.mark` is one emoji for what the note says. `Posts.java`
+  writes it as `mediaDomain` of the `MetadataCell`, and the post's own address on Reddit
+  (`Posts.place`, taken only from a path the archive stores) as `mediaPath`. Why there: the row's
+  top line is drawn by the design system's credit bar (`qc6.X` in 2026.40.0), which takes its
+  signs from `statusIndicators` and knows four of them (REMOVED, LOCKED, PINNED, REPORTED; the
+  app's mapper `zuu` drops every other word). Nothing of the patch's own fits in there without
+  changing the app's drawing code. The one free text in that line is the "domain"
+  (`CreditBarDomain(displayName, destination)`), shown after the time when `mediaDomain` is not
+  blank. A tap on it sends `OnClickPostLink` with `mediaPath`, the way a link post's site does,
+  which is why the path is the post's own and never empty. Checked: the app's parser reads the
+  rows (`posts-mixed-first-page.json`, `community-new.json`, 2026-12-19). Never seen: the line
+  on a phone, and what the tap does for a post Reddit no longer returns.
 - **It is the profile's page loader.** `net/Profile.java` runs it with a `Feed` that says
   `community()`: the archive is asked with `subreddit=` (`ArcticShift.community`), the waits are
   `communityNs` (3 s) for the first page and every later one, and the viewer's own name plays no
